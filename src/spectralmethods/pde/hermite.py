@@ -255,7 +255,7 @@ class HermiteOperator(Operator):
         :math:`-d^2/dx^2-x^4` has a symmetric matrix but is not essentially self-adjoint.
     **kwargs
         Forwarded to :class:`~spectralmethods.operators.Operator` (e.g. ``resolvent_control``
-        for non-normal operators, ``name``).
+        for non-normal operators, ``name``, or facts such as ``bounded_below=True``).
 
     Notes
     -----
@@ -278,9 +278,9 @@ class HermiteOperator(Operator):
             N = (2 * self.L + 4) ** self.dim if self.dim > 1 else 4 * self.L + 8
             M = self._exact_block(N, N).toarray()
             # symmetry is necessary, not sufficient: detected, not declared
-            self._detected_hermitian(np.allclose(M, M.conj().T, rtol=1e-12, atol=1e-12))
-        else:
-            self.hermitian = bool(hermitian)
+            self._detect_symmetric(np.allclose(M, M.conj().T, rtol=1e-12, atol=1e-12))
+        elif hermitian:
+            self.declare(self_adjoint=True)
 
     def _f(self, n: int) -> int:
         if self.dim == 1:
@@ -339,9 +339,11 @@ class HermiteOperator(Operator):
     def H(self) -> Operator:
         if self.hermitian:
             return self
-        return HermiteOperator(
+        B = HermiteOperator(
             self.expr.adjoint(), hermitian=False, resolvent_control=self._resolvent_control
         )
+        B._declared = self._declared  # A* has the same facts as A
+        return B
 
     def __repr__(self) -> str:
         return f"<HermiteOperator {self.name or self.expr!r}>"

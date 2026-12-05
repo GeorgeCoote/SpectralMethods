@@ -55,9 +55,105 @@ matrices with bandwidth :math:`b` have :math:`f(n)=n+b` and :math:`c_n=0`. In th
 :math:`g_m(\operatorname{dist}(z,\operatorname{Sp}(A)))\le\|R(z,A)\|^{-1}` for :math:`|z|\le m`.
 For normal operators :math:`g_m(x)=x`. Resolvent control turns a bound on the resolvent into a
 bound on the distance to the spectrum. Pseudospectra do not need it. The package never assumes
-it: the identity is used automatically only for operators explicitly declared self-adjoint, and the
-spectral routines raise if a non-self-adjoint operator has no control attached. See
+it: the identity is used automatically only for operators known to be normal (see below), and
+the spectral routines raise if any other operator has no control attached. See
 :class:`spectralmethods.operators.ResolventControl`.
+
+Facts and assumptions
+---------------------
+
+Every guarantee in the paper is stated for a *class* of operators: self-adjoint and bounded
+below (spectral gap and classification), bounded and normal (essential and discrete spectra),
+and so on. These properties cannot be read off finitely many matrix elements, so the package
+records what is *known* about each operator in :attr:`A.facts
+<spectralmethods.operators.Operator.facts>`, with its provenance:
+
+``declared``
+    stated by you (``hermitian=True``, ``A.declare(normal=True, norm_bound=2.0)``, ...) or by a
+    library constructor that knows it;
+``derived``
+    follows from the structure (a banded matrix with scalar diagonals has a computable norm
+    bound), from the components of ``A + B``, ``alpha * A`` and ``A.H``, or from other facts
+    (bounded and symmetric implies self-adjoint; self-adjoint implies normal, hence the
+    identity resolvent control);
+``detected``
+    a numerical check on a truncation. Only matrix symmetry is ever detected, and it certifies
+    nothing: :math:`-d^2/dx^2-x^4` has a symmetric matrix but is not essentially self-adjoint.
+
+Composite operators derive their facts from their components when asked, so a fact declared
+later on a component is seen by everything built from it. The composition rules are
+conservative. For instance, a sum of self-adjoint operators is only self-adjoint if one of them
+is bounded (Kato-Rellich), since :math:`-d^2/dx^2` and :math:`-x^4` are both self-adjoint but
+their sum is not. The full list is in :mod:`spectralmethods.operators.facts`.
+
+The routines check their hypotheses against these facts. What is needed to *compute* raises an
+error when missing: a dispersion function, and resolvent control wherever error bounds are
+reported. What is needed for the *guarantee* (convergence of a tower, validity of a bound)
+emits an :class:`~spectralmethods.operators.AssumptionWarning` when it is not established. The
+routine still runs, and ``result.info["assumptions"]`` records what was assumed.
+
+.. currentmodule:: spectralmethods.sci
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 15 30 30
+
+   * - Routine
+     - Reference
+     - Raises without
+     - Warns unless established
+   * - :func:`comp_spec_ub`
+     - Thm 3.8
+     - dispersion, resolvent control
+     - --
+   * - :func:`pseudo_spec_ub`
+     - Thm 3.8
+     - dispersion
+     - --
+   * - :func:`spectrum_intersects`
+     - Thm 3.10
+     - dispersion
+     - --
+   * - :func:`pseudospectrum_intersects`
+     - Thm 3.10
+     - dispersion
+     - --
+   * - :func:`spec_gap`
+     - Thm 3.13
+     - Hermitian matrix
+     - self-adjoint, bounded below
+   * - :func:`spec_class`
+     - Thm 3.13
+     - dispersion, Hermitian matrix; resolvent control in step 4
+     - self-adjoint, bounded below
+   * - :func:`ess_spec`
+     - proof of Thm 3.15
+     - dispersion
+     - bounded, normal
+   * - :func:`discrete_spec`
+     - Thm 3.15
+     - dispersion, resolvent control
+     - bounded, normal
+   * - :func:`disc_spec_empty`
+     - Thm 3.15
+     - dispersion, resolvent control
+     - bounded, normal
+   * - :func:`multiplicity`
+     - Thm 3.15
+     - dispersion; resolvent control unless ``d`` or ``error`` is given
+     - bounded, normal
+   * - :func:`approx_eigenvector`
+     - Thm 3.16
+     - dispersion
+     - --
+   * - :func:`~spectralmethods.verify.certify_spectrum`
+     - interval arithmetic
+     - dispersion, resolvent control
+     - entry accuracy (otherwise assumed exact)
+
+Restricting a search to the real line (``real=True``, the default for operators with a
+Hermitian matrix) also warns unless the operator is established to be self-adjoint: the points
+found and their error bounds remain valid, but non-real spectrum would be missed.
 
 The key quantity
 ----------------

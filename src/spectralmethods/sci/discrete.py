@@ -38,6 +38,7 @@ from ..results import (
     EssentialSpectrumResult,
     SpectrumResult,
 )
+from ._requirements import check_requirements, nested_call
 from .distspec import DistSpec
 from .essential import ess_spec
 from .spectrum import comp_spec_ub
@@ -126,7 +127,8 @@ def discrete_spec(
     Parameters
     ----------
     A
-        Bounded normal operator with known dispersion.
+        Bounded normal operator with known dispersion and resolvent control (warns unless
+        boundedness and normality are established in ``A.facts``).
     n1, n2
         Tower indices.
     spectrum
@@ -142,14 +144,17 @@ def discrete_spec(
     multiplicities
         Also run :func:`multiplicity` at each output point.
     """
+    assumptions = check_requirements(A, "discrete_spec")
     spectrum_kwargs = dict(spectrum_kwargs or {})
     ess_kwargs = dict(ess_kwargs or {})
     if n2 > n1:
         return DiscreteSpectrumResult(
-            np.zeros(0, complex), np.zeros(0), n1, n2, info={"paper_output": [0.0]}
+            np.zeros(0, complex), np.zeros(0), n1, n2,
+            info={"paper_output": [0.0], "assumptions": assumptions},
         )
-    spec = _gamma_hat(A, n1, spectrum, spectrum_kwargs)
-    provider = _ess_provider(A, n1, essential, ess_kwargs)
+    with nested_call():
+        spec = _gamma_hat(A, n1, spectrum, spectrum_kwargs)
+    provider = _quiet(_ess_provider(A, n1, essential, ess_kwargs))
     k_hi = n1 if max_k is None else min(n1, max_k)
     for k in range(n2, k_hi + 1):
         ess = provider(k)
@@ -163,18 +168,28 @@ def discrete_spec(
         reps = np.asarray(reps, dtype=int)
         out = DiscreteSpectrumResult(
             pts[reps], errs[reps], n1, n2, essential=ess,
-            info={"k": k, "zeta_size": int(idx.size), "spectrum": spec},
+            info={"k": k, "zeta_size": int(idx.size), "spectrum": spec,
+                  "assumptions": assumptions},
         )
         if multiplicities:
-            out.multiplicities = np.array(
-                [multiplicity(A, n1, n2, z, error=e) for z, e in zip(out.points, out.errors,
-                                                                       strict=True)]
-            )
+            with nested_call():
+                out.multiplicities = np.array(
+                    [multiplicity(A, n1, n2, z, error=e)
+                     for z, e in zip(out.points, out.errors, strict=True)]
+                )
         return out
     return DiscreteSpectrumResult(
         np.zeros(0, complex), np.zeros(0), n1, n2, essential=provider(n2),
-        info={"paper_output": [0.0], "spectrum": spec},
+        info={"paper_output": [0.0], "spectrum": spec, "assumptions": assumptions},
     )
+
+
+def _quiet(provider: EssSpecProvider) -> EssSpecProvider:
+    def wrapped(k: int) -> EssentialSpectrumResult:
+        with nested_call():
+            return provider(k)
+
+    return wrapped
 
 
 def _gram(A: Operator, n: int, z: complex) -> tuple[np.ndarray, np.ndarray]:
@@ -218,6 +233,7 @@ def multiplicity(
     method
         ``"ldl"`` (Lemma 6.8) or ``"eigh"``.
     """
+    check_requirements(A, "multiplicity")
     z = complex(z)
     _, G = _gram(A, n1, z)
     if d is None:
@@ -249,11 +265,15 @@ def disc_spec_empty(
     \tilde\Gamma_{n_2,n_1})-1/n_2\}` is non-empty. :math:`\Sigma_2^A` (Theorem 3.15): a "yes"
     for large ``n1`` certifies a discrete eigenvalue.
     """
-    spec = _gamma_hat(A, n1, spectrum, dict(spectrum_kwargs or {}))
-    ess = essential if essential is not None else ess_spec(A, n1, n2, **dict(ess_kwargs or {}))
+    assumptions = check_requirements(A, "disc_spec_empty")
+    with nested_call():
+        spec = _gamma_hat(A, n1, spectrum, dict(spectrum_kwargs or {}))
+        ess = (essential if essential is not None
+               else ess_spec(A, n1, n2, **dict(ess_kwargs or {})))
     idx = _zeta(spec, ess, n2)
     return DecisionResult(
-        bool(idx.size), {"zeta": spec.points[idx], "errors": spec.errors[idx], "essential": ess}
+        bool(idx.size), {"zeta": spec.points[idx], "errors": spec.errors[idx], "essential": ess,
+                         "assumptions": assumptions}
     )
 
 
@@ -289,6 +309,7 @@ def approx_eigenvector(
         ``vector`` (length ``n``, unit norm), ``residual`` :math:`=\|P_{f(n)}(A-zI)x\|` and the
         guaranteed ``bound`` :math:`E+c_n+\delta`.
     """
+    check_requirements(A, "approx_eigenvector")
     z = complex(z)
     B, G = _gram(A, n, z)
     if error is None:

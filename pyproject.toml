@@ -35,6 +35,7 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["slow: long-running regression tests reproducing figures/tables from the papers"]
 addopts = "-m 'not slow'"
+filterwarnings = ["error::spectralmethods.operators.AssumptionWarning"]
 
 [tool.ruff]
 line-length = 100

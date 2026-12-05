@@ -1,4 +1,4 @@
-"""Operators on l^2(N) described by matrix elements, dispersion and resolvent control."""
+"""Operators on l^2(N): matrix elements, dispersion, resolvent control and facts."""
 
 from .banded import (
     BandedOperator,
@@ -21,6 +21,7 @@ from .base import (
     ScaledOperator,
     SumOperator,
 )
+from .facts import AssumptionWarning, Facts
 
 __all__ = [
     "Operator",
@@ -37,6 +38,8 @@ __all__ = [
     "z_to_n",
     "ResolventControl",
     "MissingResolventControl",
+    "AssumptionWarning",
+    "Facts",
     "IdentityControl",
     "LinearControl",
     "FunctionControl",

@@ -47,7 +47,7 @@ def main():
     }
     print("\nSpecClass (n1 = 40, n2 = 4):")
     for expected, d in ops.items():
-        A = DiagonalOperator(d, real=True)
+        A = DiagonalOperator(d, real=True, norm_bound=1.0)  # bounded => bounded below
         got = spec_class(A, 40, 4, region=(-2, 2), spacing=0.01, k_values=[10, 20, 40]).answer
         print(f"  expected class {expected}: computed {got}")
 

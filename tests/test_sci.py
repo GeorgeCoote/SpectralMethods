@@ -6,6 +6,7 @@ import torch
 
 from spectralmethods import library
 from spectralmethods.operators import (
+    AssumptionWarning,
     BandedOperator,
     DiagonalOperator,
     FunctionControl,
@@ -177,9 +178,11 @@ def test_spectrum_intersects():
 
 
 def test_spec_gap():
-    assert spec_gap(DiagonalOperator(lambda i: i + 1.0, real=True), 30, 5).answer
-    assert not spec_gap(DiagonalOperator(lambda i: 1.0 / (i + 1), real=True), 30, 5).answer
-    double = DiagonalOperator(lambda i: torch.where(i < 2, 1.0, 2.0 + 0 * i), real=True)
+    assert spec_gap(DiagonalOperator(lambda i: i + 1.0, real=True, lower_bound=1.0), 30, 5).answer
+    assert not spec_gap(DiagonalOperator(lambda i: 1.0 / (i + 1), real=True, norm_bound=1.0),
+                        30, 5).answer
+    double = DiagonalOperator(lambda i: torch.where(i < 2, 1.0, 2.0 + 0 * i), real=True,
+                              norm_bound=2.0)
     assert not spec_gap(double, 30, 5).answer
     with pytest.raises(ValueError):
         spec_gap(library.shift(), 10, 2)
@@ -195,7 +198,7 @@ def test_spec_gap():
     ],
 )
 def test_spec_class(diag, expected):
-    A = DiagonalOperator(diag, real=True)
+    A = DiagonalOperator(diag, real=True, norm_bound=1.0)
     res = spec_class(A, 40, 4, region=(-2, 2), spacing=0.01, k_values=[10, 20, 40])
     assert res.answer == expected
 
@@ -205,7 +208,8 @@ def test_spec_class(diag, expected):
 
 def _compact_plus_eigs():
     # Sp = {-1} ∪ {1/i : i >= 1} ∪ {0}; Sp_ess = {0}; -1 and 1 are far from 0
-    return DiagonalOperator(lambda i: torch.where(i == 0, -1.0, 1.0 / i.clamp(min=1)), real=True)
+    return DiagonalOperator(lambda i: torch.where(i == 0, -1.0, 1.0 / i.clamp(min=1)), real=True,
+                            norm_bound=1.0)
 
 
 def test_ess_spec_contains_accumulation_point_only():
@@ -225,7 +229,8 @@ def test_discrete_spec_and_multiplicity():
     )
     assert np.any(np.isclose(res.points, -1.0))
     assert np.all(res.multiplicities == 1)
-    A2 = DiagonalOperator(lambda i: torch.where(i < 2, -1.0, 1.0 / i.clamp(min=1)), real=True)
+    A2 = DiagonalOperator(lambda i: torch.where(i < 2, -1.0, 1.0 / i.clamp(min=1)), real=True,
+                          norm_bound=1.0)
     assert multiplicity(A2, 60, 4, -1.0) == 2
 
 
@@ -233,7 +238,8 @@ def test_disc_spec_empty():
     kw = dict(spectrum_kwargs=dict(region=(-0.5, 1.5), spacing=0.01),
               ess_kwargs=dict(region=(-0.5, 1.5)))
     assert disc_spec_empty(_compact_plus_eigs(), 60, 4, **kw).answer
-    infinite_mult = DiagonalOperator(lambda i: torch.where(i % 2 == 0, 0.0, 1.0), real=True)
+    infinite_mult = DiagonalOperator(lambda i: torch.where(i % 2 == 0, 0.0, 1.0), real=True,
+                                     norm_bound=1.0)
     assert not disc_spec_empty(infinite_mult, 60, 4, **kw).answer
 
 
@@ -245,3 +251,55 @@ def test_approx_eigenvector(method):
     assert ev.residual <= ev.bound
     assert np.isclose(np.linalg.norm(ev.vector), 1)
     assert abs(ev.vector[1]) > 0.99  # psi_1 is the eigenfunction of 3
+
+
+# ------------------------------------------------------------------------------- assumptions
+
+
+def test_routines_warn_when_guarantee_hypotheses_are_missing():
+    D = DiagonalOperator(lambda i: 1.0 / (i + 1), real=True)  # bounded, but not established
+    with pytest.warns(AssumptionWarning, match=r"bounded below.*declare it"):
+        res = spec_gap(D, 20, 4)
+    assert res.info["assumptions"]["missing"] == ["bounded_below"]
+    D.declare(norm_bound=1.0)  # bounded + self-adjoint => bounded below
+    res = spec_gap(D, 20, 4)
+    assert res.info["assumptions"]["missing"] == []
+    assert res.info["assumptions"]["established"] == {"self_adjoint": "declared",
+                                                      "bounded_below": "derived"}
+
+
+def test_detected_symmetry_does_not_satisfy_self_adjointness():
+    from spectralmethods.pde import HermiteOperator, hermite_symbols
+
+    x, D = hermite_symbols(1)
+    H = HermiteOperator(-D[0] ** 2 - x[0] ** 4)  # symmetric, not essentially self-adjoint
+    with pytest.warns(AssumptionWarning, match="self-adjoint"):
+        spec_gap(H, 10, 2)
+    with pytest.raises(ValueError, match="Hermitian"):
+        spec_gap(library.shift(), 10, 2)  # not even a Hermitian matrix: error, no warning
+
+
+def test_real_search_without_self_adjointness_warns():
+    S = library.hatano_nelson()  # normal (identity control), spectrum an ellipse in C
+    with pytest.warns(AssumptionWarning, match="real line"):
+        res = comp_spec_ub(S, 30, region=(-3, 3), spacing=0.05, real=True)
+    # the points found and their error bounds stay valid
+    theta = np.linspace(0, 2 * np.pi, 20001)
+    ellipse = np.exp(0.5 + 1j * theta) + np.exp(-0.5 - 1j * theta)
+    dist = np.abs(res.points[:, None] - ellipse[None, :]).min(axis=1)
+    assert len(res) > 0 and np.all(dist <= res.errors + 1e-3)
+
+
+def test_nested_routines_warn_once():
+    A = DiagonalOperator(lambda i: torch.where(i == 0, -1.0, 1.0 / i.clamp(min=1)), real=True)
+    with pytest.warns(AssumptionWarning) as record:
+        discrete_spec(A, 40, 4, max_k=5, multiplicities=True,
+                      spectrum_kwargs=dict(region=(-1.5, 1.5), spacing=0.02),
+                      ess_kwargs=dict(region=(-1.5, 1.5)))
+    assert len([w for w in record if issubclass(w.category, AssumptionWarning)]) == 1
+
+
+def test_missing_resolvent_control_still_raises():
+    A = library.hatano_nelson(disorder=1.0)  # bounded but non-normal, no control
+    with pytest.raises(MissingResolventControl):
+        discrete_spec(A, 20, 2)

@@ -36,7 +36,8 @@ def test_discrete_plot_runs():
 
     from spectralmethods.operators import DiagonalOperator
 
-    A = DiagonalOperator(lambda i: torch.where(i == 0, -1.0, 1.0 / i.clamp(min=1)), real=True)
+    A = DiagonalOperator(lambda i: torch.where(i == 0, -1.0, 1.0 / i.clamp(min=1)), real=True,
+                         norm_bound=1.0)
     res = discrete_spec(A, 40, 4, max_k=5, multiplicities=True,
                         spectrum_kwargs=dict(region=(-1.5, 1.5), spacing=0.02),
                         ess_kwargs=dict(region=(-1.5, 1.5)))
@@ -57,3 +58,24 @@ def test_certified_bound_dominates_float():
     res = comp_spec_ub(library.free_jacobi(), 20, region=(-0.2, 0.2), spacing=0.1)
     out = certify_spectrum(library.free_jacobi(), res, max_points=3)
     assert np.all(out >= res.errors[:3] - 1e-9)
+
+
+def test_certify_uses_declared_entry_accuracy():
+    pytest.importorskip("mpmath")
+    from spectralmethods.operators import AssumptionWarning, DiagonalOperator
+    from spectralmethods.verify import certify_spectrum
+
+    J = library.free_jacobi()  # scalar diagonals: exact entries are derived
+    res = comp_spec_ub(J, 20, region=(-0.2, 0.2), spacing=0.1)
+    exact = certify_spectrum(J, res, max_points=2)
+    J.declare(entry_error=1e-6)
+    loose = certify_spectrum(J, res, max_points=2)
+    assert np.all(loose > exact)
+    # an explicit argument can only enlarge the declared accuracy
+    assert np.allclose(certify_spectrum(J, res, max_points=2, entry_error=1e-9), loose)
+
+    D = DiagonalOperator(lambda i: 1.0 / (i + 1), real=True)  # accuracy of entries unknown
+    rd = comp_spec_ub(D, 20, region=(0.9, 1.1), spacing=0.05)
+    with pytest.warns(AssumptionWarning, match="entry accuracy"):
+        certify_spectrum(D, rd, max_points=1)
+    certify_spectrum(D, rd, max_points=1, entry_error=1e-15)  # caller vouches: no warning

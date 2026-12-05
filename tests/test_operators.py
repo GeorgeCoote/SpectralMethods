@@ -143,8 +143,13 @@ def test_detected_symmetry_does_not_imply_resolvent_control():
     H.hermitian = True
     assert isinstance(H.resolvent_control, IdentityControl)
 
+    # an exactly Hermitian finite matrix (plus 0) is a bounded self-adjoint operator ...
     M = MatrixOperator(np.array([[1.0, 2.0], [2.0, 3.0]]))
-    assert M.hermitian and not M.has_resolvent_control
+    assert M.facts.self_adjoint and M.has_resolvent_control
+    # ... but symmetry up to rounding is only detected
+    M = MatrixOperator(np.array([[1.0, 2.0], [2.0 + 1e-14, 3.0]]))
+    assert M.hermitian and not M.facts.self_adjoint and not M.has_resolvent_control
+    assert M.facts.source("symmetric") == "detected"
     assert MatrixOperator(np.eye(2), hermitian=True).has_resolvent_control
 
 

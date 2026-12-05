@@ -69,6 +69,10 @@ def anharmonic_oscillator(potential: str | dict[int, float]) -> HermiteOperator:
     * :math:`V_4=\frac{169}{64}x^2-\frac{59}{8}x^4+x^6-x^8+x^{10}` (:math:`E_1=9/8`),
 
     or a dict ``{power: coefficient}`` for a general polynomial potential.
+
+    The operator is declared self-adjoint (Faris-Lavine, Section 10.1.1) and, when the leading
+    power of :math:`V` is even with a positive coefficient (so that :math:`V` is bounded
+    below), bounded below.
     """
     table = {
         "V1": {2: 1.0, 4: -4.0, 6: 1.0},
@@ -82,7 +86,11 @@ def anharmonic_oscillator(potential: str | dict[int, float]) -> HermiteOperator:
     V = 0 * x[0]
     for p, c in coeffs.items():
         V = V + c * x[0] ** int(p)
-    return HermiteOperator(-D[0] ** 2 + V, hermitian=True, name=name or "anharmonic")
+    powers = {int(p): c for p, c in coeffs.items() if c != 0}
+    top = max(powers, default=0)
+    bounded_below = top == 0 or (top % 2 == 0 and powers[top] > 0)
+    return HermiteOperator(-D[0] ** 2 + V, hermitian=True, bounded_below=bounded_below,
+                           name=name or "anharmonic")
 
 
 def quartic_product_2d() -> HermiteOperator:
@@ -90,7 +98,7 @@ def quartic_product_2d() -> HermiteOperator:
     does not blow up in every direction, yet the resolvent is compact."""
     x, _ = hermite_symbols(2)
     return HermiteOperator(-laplacian(2) + x[0] ** 2 * x[1] ** 2, hermitian=True,
-                           name="-Δ + x1²x2²")
+                           lower_bound=0.0, name="-Δ + x1²x2²")
 
 
 def imaginary_cubic() -> HermiteOperator:
@@ -112,12 +120,14 @@ def imaginary_airy() -> HermiteOperator:
 
 
 def harmonic_oscillator(dim: int = 1) -> HermiteOperator:
-    r""":math:`-\Delta+|x|^2` on :math:`L^2(\mathbb{R}^d)`: eigenvalues :math:`2k+d`."""
+    r""":math:`-\Delta+|x|^2` on :math:`L^2(\mathbb{R}^d)`: eigenvalues :math:`2k+d`, so it is
+    bounded below by :math:`d`."""
     x, _ = hermite_symbols(dim)
     V = x[0] ** 2
     for i in range(1, dim):
         V = V + x[i] ** 2
-    return HermiteOperator(-laplacian(dim) + V, hermitian=True, name=f"harmonic ({dim}d)")
+    return HermiteOperator(-laplacian(dim) + V, hermitian=True, lower_bound=float(dim),
+                           name=f"harmonic ({dim}d)")
 
 
 def random_site_potential(
@@ -126,7 +136,10 @@ def random_site_potential(
     r"""A random potential :math:`V(x)=V_x/(|x|+1)` (eq. (10.2)) with :math:`V_x` i.i.d.
     uniform on :math:`[-\mathrm{amplitude},\mathrm{amplitude}]`, as a vectorised function of
     the site :math:`x\in\mathbb{Z}` (sites with :math:`|x|\ge` ``size/2`` get :math:`V=0`).
-    With ``decay=False`` the potential is :math:`V_x` itself (Anderson-type)."""
+    With ``decay=False`` the potential is :math:`V_x` itself (Anderson-type).
+
+    The returned function has an attribute ``sup`` (:math:`\ge\sup_x|V(x)|`), used by
+    :func:`almost_mathieu` to derive a norm bound."""
     rng = np.random.default_rng(seed)
     vals = torch.as_tensor(rng.uniform(-amplitude, amplitude, size))
     half = size // 2
@@ -138,6 +151,7 @@ def random_site_potential(
         v = torch.where(x.abs() < half, v, torch.zeros_like(v))
         return v / (x.abs() + 1) if decay else v
 
+    V.sup = float(abs(amplitude))
     return V
 
 
@@ -154,6 +168,10 @@ def almost_mathieu(
     ``perturbation`` is an optional real potential ``V(x)`` (vectorised in the site ``x``), e.g.
     :func:`random_site_potential` which reproduces eq. (10.2) and creates discrete spectrum
     in the gaps without changing the essential spectrum.
+
+    The operator is declared self-adjoint, with norm bound :math:`2+2|\lambda|+\sup|V|` when
+    the perturbation is absent or has a ``sup`` attribute (as :func:`random_site_potential`
+    does); otherwise boundedness is not established.
     """
 
     def diag(x: torch.Tensor) -> torch.Tensor:
@@ -162,8 +180,11 @@ def almost_mathieu(
             v = v + perturbation(x)
         return v
 
+    sup_v = 0.0 if perturbation is None else getattr(perturbation, "sup", None)
+    norm = None if sup_v is None else 2.0 + 2.0 * abs(lam) + sup_v
     return BiInfiniteBandedOperator(
-        {-1: 1.0, 1: 1.0, 0: diag}, hermitian=True, name=f"almost Mathieu α={alpha:g}"
+        {-1: 1.0, 1: 1.0, 0: diag}, hermitian=True, norm_bound=norm,
+        name=f"almost Mathieu α={alpha:g}",
     )
 
 
@@ -180,14 +201,13 @@ def shift(bilateral: bool = False) -> Operator:
     spectrum the closed unit disc. Bilateral (on :math:`\mathbb{Z}`): unitary, spectrum the unit
     circle.
 
-    The unilateral shift is not normal, but :math:`\|R(z,S)\|^{-1}=\operatorname{dist}(z,
-    \operatorname{Sp}(S))` still holds (it is an isometry, hence hyponormal), so both carry
-    the identity resolvent control.
+    The bilateral shift is declared normal. The unilateral shift is not normal, but
+    :math:`\|R(z,S)\|^{-1}=\operatorname{dist}(z,\operatorname{Sp}(S))` still holds (it is
+    an isometry, hence hyponormal), so it carries the identity resolvent control explicitly.
+    Both have norm 1 (derived).
     """
     if bilateral:
-        return BiInfiniteBandedOperator(
-            {-1: 1.0}, resolvent_control=IdentityControl(), name="bilateral shift"
-        )
+        return BiInfiniteBandedOperator({-1: 1.0}, normal=True, name="bilateral shift")
     return BandedOperator({-1: 1.0}, resolvent_control=IdentityControl(), name="unilateral shift")
 
 
@@ -202,25 +222,27 @@ def hatano_nelson(
     disorder the operator is normal (a function of the bilateral shift) with spectrum the
     ellipse :math:`\{e^{g+i\theta}+e^{-g-i\theta}\}`, while its square truncations are
     extremely non-normal and have real spectra: finite section converges to the wrong set.
-    Without disorder it therefore carries the identity resolvent control. With disorder the
-    operator is non-normal and no control is attached: use pseudospectra, or set
-    ``resolvent_control`` yourself for spectral error bounds.
+    Without disorder it is therefore declared normal (which implies the identity resolvent
+    control). With disorder the operator is non-normal and no control is attached: use
+    pseudospectra, or set ``resolvent_control`` yourself for spectral error bounds. The norm
+    bound :math:`e^g+e^{-g}+\text{disorder}/2` holds in both cases.
     """
     diags: dict = {1: math.exp(g), -1: math.exp(-g)}
-    control = IdentityControl()
     if disorder:
         diags[0] = random_site_potential(disorder / 2, decay=False, seed=seed)
-        control = None
     return BiInfiniteBandedOperator(
-        diags, resolvent_control=control, name=f"Hatano-Nelson g={g:g}"
+        diags, normal=not disorder, norm_bound=math.exp(g) + math.exp(-g) + abs(disorder) / 2,
+        name=f"Hatano-Nelson g={g:g}",
     )
 
 
 def anderson(disorder: float = 1.0, seed: int | None = 0) -> BiInfiniteBandedOperator:
     r"""Anderson model :math:`u_{x-1}+u_{x+1}+V_xu_x` on :math:`\ell^2(\mathbb{Z})` with
-    :math:`V_x` uniform on :math:`[-\text{disorder}/2,\text{disorder}/2]`."""
+    :math:`V_x` uniform on :math:`[-\text{disorder}/2,\text{disorder}/2]` (self-adjoint, norm
+    at most :math:`2+\text{disorder}/2`)."""
     return BiInfiniteBandedOperator(
         {-1: 1.0, 1: 1.0, 0: random_site_potential(disorder / 2, decay=False, seed=seed)},
         hermitian=True,
+        norm_bound=2.0 + abs(disorder) / 2,
         name=f"Anderson W={disorder:g}",
     )

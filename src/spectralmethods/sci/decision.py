@@ -29,6 +29,7 @@ import torch
 from ..backend import to_numpy
 from ..operators.base import Operator
 from ..results import DecisionResult
+from ._requirements import check_requirements
 from .distspec import DistSpec
 
 __all__ = [
@@ -126,6 +127,7 @@ def spectrum_intersects(A: Operator, K, n1: int, n2: int, **ds_kwargs) -> Decisi
         ``answer`` is ``True`` for "yes"; ``info["witness"]`` is a point of :math:`K_{n_2}`
         with the smallest bound and ``info["min_gamma"]`` that bound.
     """
+    assumptions = check_requirements(A, "spectrum_intersects")
     pts = discretise_compact_set(K, n2)
     vals = _gamma(A, n1, pts, **ds_kwargs)
     k = int(np.argmin(vals))
@@ -133,7 +135,7 @@ def spectrum_intersects(A: Operator, K, n1: int, n2: int, **ds_kwargs) -> Decisi
     return DecisionResult(
         bool(vals[k] < thresh),
         {"witness": complex(pts[k]), "min_gamma": float(vals[k]), "threshold": thresh,
-         "num_points": int(pts.size)},
+         "num_points": int(pts.size), "assumptions": assumptions},
     )
 
 
@@ -145,6 +147,7 @@ def pseudospectrum_intersects(
 
     Same as :func:`spectrum_intersects` with threshold :math:`2^{-n_2}+\epsilon`.
     """
+    assumptions = check_requirements(A, "pseudospectrum_intersects")
     pts = discretise_compact_set(K, n2)
     vals = _gamma(A, n1, pts, **ds_kwargs)
     k = int(np.argmin(vals))
@@ -152,5 +155,5 @@ def pseudospectrum_intersects(
     return DecisionResult(
         bool(vals[k] < thresh),
         {"witness": complex(pts[k]), "min_gamma": float(vals[k]), "threshold": thresh,
-         "num_points": int(pts.size)},
+         "num_points": int(pts.size), "assumptions": assumptions},
     )

@@ -49,6 +49,7 @@ from ..backend import resolve, to_numpy
 from ..linalg import shifted_sigma_min
 from ..operators.base import Operator
 from ..results import EssentialSpectrumResult
+from ._requirements import check_requirements
 
 __all__ = ["mu_restricted", "ess_spec"]
 
@@ -113,7 +114,8 @@ def ess_spec(
     Parameters
     ----------
     A
-        Bounded normal operator with known dispersion.
+        Bounded normal operator with known dispersion (warns unless both properties are
+        established in ``A.facts``).
     n1, n2
         Tower indices: ``n2`` (= :math:`m`) sets square size :math:`2^{-n_2}` and thresholds
         :math:`1/n_2`, :math:`1/(n_2+1)`; ``n1`` (= :math:`n`) is the largest truncation size.
@@ -122,7 +124,7 @@ def ess_spec(
         to test. Defaults to :math:`[-n_2,n_2]` (squared in the complex case).
     real
         Search only real centres and real samples (self-adjoint operators). Defaults to
-        ``A.hermitian``.
+        ``A.hermitian``; warns if self-adjointness is not established.
     samples_per_square
         Points per side of the sub-grid sampled in each square (``None``: the paper's
         :math:`G_j`, exponentially many).
@@ -148,10 +150,12 @@ def ess_spec(
         :math:`E_{m,n}` for every tested centre.
     """
     real = A.hermitian if real is None else bool(real)
+    assumptions = check_requirements(A, "ess_spec", real=real)
     m, n = int(n2), int(n1)
     if n <= m:
         return EssentialSpectrumResult(
-            np.array([1.0 + 0j]), 0.0, n1, n2, real, {"note": "n1 <= n2: output {1}"}
+            np.array([1.0 + 0j]), 0.0, n1, n2, real,
+            {"note": "n1 <= n2: output {1}", "assumptions": assumptions},
         )
     if region is None:
         region = (-m, m) if real else (-m, m, -m, m)
@@ -203,5 +207,5 @@ def ess_spec(
         n2,
         real,
         {"E": E, "tested_centres": centres, "j_values": js, "thresholds": (tau1, tau2),
-         "prefiltered_out": int((~active).sum())},
+         "prefiltered_out": int((~active).sum()), "assumptions": assumptions},
     )

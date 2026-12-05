@@ -32,10 +32,19 @@ from ..backend import to_numpy
 from ..linalg import eigenvalues_to_precision
 from ..operators.base import Operator
 from ..results import DecisionResult
+from ._requirements import check_requirements, nested_call
 from .distspec import DistSpec
 from .spectrum import comp_spec_ub
 
 __all__ = ["FiniteSectionEigenvalues", "spec_gap", "spec_class"]
+
+
+def _require_hermitian(A: Operator) -> None:
+    if not A.hermitian:
+        raise ValueError(
+            f"finite-section eigenvalue routines require a Hermitian matrix; {A!r} is not "
+            "(known to be) Hermitian"
+        )
 
 
 class FiniteSectionEigenvalues:
@@ -46,8 +55,7 @@ class FiniteSectionEigenvalues:
     """
 
     def __init__(self, A: Operator, *, method: str = "eigh") -> None:
-        if not A.hermitian:
-            raise ValueError("finite-section eigenvalue routines require a self-adjoint operator")
+        _require_hermitian(A)
         self.A, self.method = A, method
         self._cache: dict[int, np.ndarray] = {}
         self._big: torch.Tensor | None = None
@@ -86,7 +94,9 @@ def spec_gap(
     Parameters
     ----------
     A
-        Self-adjoint operator, bounded below (``A.hermitian`` must be ``True``).
+        Self-adjoint operator, bounded below. Raises ``ValueError`` if the matrix is not
+        Hermitian, and warns (:class:`~spectralmethods.operators.AssumptionWarning`) unless
+        both properties are established in ``A.facts``.
     n1, n2
         Tower indices (inner limit ``n1`` = truncation size, outer limit ``n2``).
     eig_method
@@ -100,8 +110,10 @@ def spec_gap(
     DecisionResult
         ``answer`` is ``True`` ("gapped") or ``False``; ``info`` holds the gaps computed.
     """
+    _require_hermitian(A)
+    assumptions = check_requirements(A, "spec_gap")
     if n1 == 1:
-        return DecisionResult(True, {"note": "n1 = 1"})
+        return DecisionResult(True, {"note": "n1 = 1", "assumptions": assumptions})
     eig = FiniteSectionEigenvalues(A, method=eig_method)
     j1, j2 = _intervals(n2)
     gaps: dict[int, float] = {}
@@ -114,8 +126,9 @@ def spec_gap(
             if not full_scan:
                 break
     if hit is None:
-        return DecisionResult(False, {"gaps": gaps, "k": None})
-    return DecisionResult(gaps[hit] > j2, {"gaps": gaps, "k": hit, "J1": (0, j1), "J2": j2})
+        return DecisionResult(False, {"gaps": gaps, "k": None, "assumptions": assumptions})
+    return DecisionResult(gaps[hit] > j2, {"gaps": gaps, "k": hit, "J1": (0, j1), "J2": j2,
+                                           "assumptions": assumptions})
 
 
 def spec_class(
@@ -148,7 +161,8 @@ def spec_class(
     Parameters
     ----------
     A
-        Self-adjoint, bounded-below operator with known dispersion.
+        Self-adjoint, bounded-below operator with known dispersion (warns unless both
+        properties are established in ``A.facts``).
     n1, n2
         Tower indices.
     region, spacing
@@ -161,8 +175,10 @@ def spec_class(
     eig_method, method
         Eigenvalue and singular-value kernels.
     """
+    _require_hermitian(A)
+    assumptions = check_requirements(A, "spec_class")
     if n1 <= n2:
-        return DecisionResult(1, {"note": "n1 <= n2"})
+        return DecisionResult(1, {"note": "n1 <= n2", "assumptions": assumptions})
     eig = FiniteSectionEigenvalues(A, method=eig_method)
     j1, j2 = _intervals(n2)
 
@@ -179,7 +195,7 @@ def spec_class(
             if in_j(val):
                 kj[j], lj[j] = k, val
                 break
-    info = {"k^j": kj, "l^j": lj, "J1": (0, j1), "J2": j2}
+    info = {"k^j": kj, "l^j": lj, "J1": (0, j1), "J2": j2, "assumptions": assumptions}
     if lj[1] is not None and lj[1] > j2:
         return DecisionResult(1, info)
     if any(lj[m] is not None and lj[m] > j2 for m in range(2, n2 + 1)):
@@ -188,7 +204,8 @@ def spec_class(
     ks = range(1, n1 + 1) if k_values is None else k_values
     q = {}
     for k in ks:
-        res = comp_spec_ub(A, k, region=region, spacing=spacing, real=True, method=method)
+        with nested_call():
+            res = comp_spec_ub(A, k, region=region, spacing=spacing, real=True, method=method)
         if not len(res):
             q[k] = np.inf
             continue

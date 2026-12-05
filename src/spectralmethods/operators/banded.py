@@ -16,7 +16,8 @@ import scipy.sparse as sp
 import torch
 
 from ..backend import float64_evaluation, resolve, to_numpy
-from .base import IdentityControl, Operator, Range, _as_range
+from .base import Operator, Range, _as_range
+from .facts import DERIVED, Facts, merge
 
 __all__ = [
     "BandedOperator",
@@ -28,6 +29,29 @@ __all__ = [
 ]
 
 Diagonal = Callable[[torch.Tensor], torch.Tensor] | Number | np.ndarray | torch.Tensor
+
+
+def _diagonal_facts(diagonals: Mapping[int, Diagonal]) -> Facts:
+    r"""Facts that follow from diagonals given as numbers or finite arrays.
+
+    :math:`\|A\|\le\sum_k\sup|d_k|` (each diagonal is a bounded multiplication operator
+    composed with a shift of norm at most 1), and the entries are exactly the given numbers.
+    With scalar diagonals the matrix is Hermitian iff :math:`d_{-k}=\overline{d_k}`. Nothing
+    is derived when some diagonal is a callable.
+    """
+    nb = 0.0
+    for d in diagonals.values():
+        if isinstance(d, Number):
+            nb += abs(complex(d))
+        elif isinstance(d, np.ndarray | torch.Tensor):
+            a = np.abs(np.asarray(to_numpy(d) if isinstance(d, torch.Tensor) else d))
+            nb += float(a.max()) if a.size else 0.0
+        else:
+            return Facts()
+    symmetric = all(isinstance(d, Number) for d in diagonals.values()) and all(
+        complex(diagonals.get(-k, 0)) == complex(d).conjugate() for k, d in diagonals.items()
+    )
+    return Facts.make(DERIVED, norm_bound=nb, entry_error=0.0, symmetric=symmetric)
 
 
 def _eval_diag(d: Diagonal, idx: torch.Tensor) -> torch.Tensor:
@@ -57,15 +81,17 @@ class BandedOperator(Operator):
         Callables are evaluated with ``float64`` as torch's default dtype (see
         :func:`~spectralmethods.backend.float64_evaluation`).
     hermitian
-        Declare the operator self-adjoint. If ``None``, this is not inferred (pass it
-        explicitly when true, e.g. for Jacobi operators).
+        Declare the operator self-adjoint.
     **kwargs
-        Forwarded to :class:`~spectralmethods.operators.Operator` (e.g. ``resolvent_control``).
+        Forwarded to :class:`~spectralmethods.operators.Operator` (e.g. ``resolvent_control``,
+        or facts such as ``normal=True``).
 
     Notes
     -----
     The dispersion function is :math:`f(n)=n+b` with :math:`b=\max\{|k|\}` the bandwidth, and
-    :math:`c_n=0`.
+    :math:`c_n=0`. If every diagonal is a number or a finite array, the norm bound
+    :math:`\sum_k\sup|d_k|` and exact entries are derived; with scalar diagonals symmetry is
+    derived too (hence self-adjointness, the operator being bounded).
 
     Examples
     --------
@@ -89,6 +115,9 @@ class BandedOperator(Operator):
         self.bandwidth = max(abs(k) for k in self.diagonals)
         b = self.bandwidth
         super().__init__(dispersion=lambda n: n + b, hermitian=hermitian, **kwargs)
+
+    def _structural_facts(self) -> Facts:
+        return _diagonal_facts(self.diagonals)
 
     def entries(self, i, j):
         i, j = torch.broadcast_tensors(torch.as_tensor(i), torch.as_tensor(j))
@@ -138,8 +167,8 @@ class DiagonalOperator(BandedOperator):
 
     ``diagonal`` is a scalar, an array (for finitely many prescribed values; requesting larger
     truncations raises) or a vectorised callable of the index. The operator is declared
-    self-adjoint if ``real=True``. A diagonal operator is always normal, so its resolvent
-    control defaults to :class:`~spectralmethods.operators.IdentityControl`.
+    self-adjoint if ``real=True``. A diagonal operator is always normal, so ``normal`` is
+    derived and the resolvent control is :class:`~spectralmethods.operators.IdentityControl`.
 
     Examples
     --------
@@ -147,9 +176,10 @@ class DiagonalOperator(BandedOperator):
     """
 
     def __init__(self, diagonal: Diagonal, *, real: bool = False, **kwargs) -> None:
-        if kwargs.get("resolvent_control") is None:
-            kwargs["resolvent_control"] = IdentityControl()  # diagonal => normal
         super().__init__({0: diagonal}, hermitian=real, **kwargs)
+
+    def _structural_facts(self) -> Facts:
+        return merge(super()._structural_facts(), Facts.make(DERIVED, normal=True))
 
 
 class MatrixOperator(BandedOperator):
@@ -159,6 +189,11 @@ class MatrixOperator(BandedOperator):
     Useful for testing and for finite-dimensional problems. Note that the zero block contributes
     :math:`0` to the spectrum of the infinite operator unless ``pad`` is set to a different
     value (the operator is then :math:`M \oplus \mathrm{pad}\cdot I`).
+
+    The norm bound :math:`\max(\|M\|_F,|\mathrm{pad}|)` and exact entries are derived. If
+    :math:`M` is exactly Hermitian (and ``pad`` real) the operator is self-adjoint; with
+    ``hermitian=None`` (default) a matrix that is Hermitian only up to rounding is recorded as
+    *detected* symmetric, which certifies nothing.
     """
 
     def __init__(self, M, *, pad: complex = 0.0, hermitian: bool | None = None, **kwargs):
@@ -175,12 +210,16 @@ class MatrixOperator(BandedOperator):
             lo, hi = max(0, -k), min(N, N - k)
             vals[lo:hi] = M[np.arange(lo, hi), np.arange(lo, hi) + k]
             diagonals[k] = self._make_diag(vals, k, N, self.pad)
-        detect = hermitian is None
-        if detect:
-            hermitian = bool(np.allclose(M, M.conj().T)) and self.pad.imag == 0
-        super().__init__(diagonals, hermitian=hermitian, **kwargs)
-        if detect:  # a tolerance check is not a declaration (no implied resolvent control)
-            self._detected_hermitian(hermitian)
+        self._exactly_hermitian = bool(np.array_equal(M, M.conj().T)) and self.pad.imag == 0
+        super().__init__(diagonals, hermitian=bool(hermitian), **kwargs)
+        if hermitian is None and not self._exactly_hermitian:
+            # a tolerance check is not a declaration (no implied resolvent control)
+            self._detect_symmetric(bool(np.allclose(M, M.conj().T)) and self.pad.imag == 0)
+
+    def _structural_facts(self) -> Facts:
+        nb = max(float(np.linalg.norm(self.M, "fro")), abs(self.pad))  # ||M||_2 <= ||M||_F
+        return Facts.make(DERIVED, norm_bound=nb, entry_error=0.0,
+                          symmetric=self._exactly_hermitian)
 
     @staticmethod
     def _make_diag(vals: np.ndarray, k: int, N: int, pad: complex):
@@ -241,6 +280,9 @@ class BiInfiniteBandedOperator(Operator):
         self.bandwidth = max(abs(k) for k in self.diagonals)
         b = self.bandwidth
         super().__init__(dispersion=lambda n: n + 2 * b, hermitian=hermitian, **kwargs)
+
+    def _structural_facts(self) -> Facts:
+        return _diagonal_facts(self.diagonals)
 
     def entries(self, i, j):
         x, y = torch.broadcast_tensors(n_to_z(torch.as_tensor(i)), n_to_z(torch.as_tensor(j)))

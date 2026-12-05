@@ -32,6 +32,7 @@ from ..backend import to_numpy
 from ..grids import Lattice
 from ..operators.base import Operator
 from ..results import GridField, PseudospectrumResult, SpectrumResult
+from ._requirements import check_requirements
 from .distspec import DistSpec, comp_inv_g
 
 __all__ = ["make_lattice", "evaluate_field", "comp_spec_ub", "pseudo_spec_ub", "refine_spectrum"]
@@ -109,15 +110,16 @@ def comp_spec_ub(
         Operator with known dispersion :math:`f` and bound :math:`c_n` (``A.f``, ``A.c``) and
         resolvent control (``A.resolvent_control``). Raises
         :class:`~spectralmethods.operators.MissingResolventControl` if the operator has none
-        (it is implied only by ``hermitian=True``).
+        (it is implied by established normality, e.g. ``hermitian=True``).
     n
         Truncation size: the algorithm uses the :math:`f(n)\times n` matrices
         :math:`P_{f(n)}(A-zI)P_n`.
     region, spacing
         Search region and lattice spacing (see module docstring); default ``Grid(n)``.
     real
-        Restrict the search to the real line (valid for self-adjoint operators; defaults to
-        ``A.hermitian``).
+        Restrict the search to the real line (defaults to ``A.hermitian``). For operators not
+        established to be self-adjoint this warns: the points and bounds stay valid, but
+        non-real spectrum is missed.
     method
         Singular-value kernel, see :mod:`spectralmethods.linalg`.
     exact_inverse
@@ -139,9 +141,10 @@ def comp_spec_ub(
     >>> bool(res.points.real.min() > -2.05 and res.points.real.max() < 2.05)
     True
     """
-    g = A.resolvent_control  # fail before any expensive work if it is missing
-    t0 = time.perf_counter()
     real = A.hermitian if real is None else bool(real)
+    assumptions = check_requirements(A, "comp_spec_ub", real=real)  # fails early if no g
+    g = A.resolvent_control
+    t0 = time.perf_counter()
     lattice = make_lattice(n, region=region, spacing=spacing, real=real)
     ds = DistSpec(A, n, method=method, device=device, dtype=dtype, batch_size=batch_size)
     F = evaluate_field(ds, lattice)
@@ -177,6 +180,7 @@ def comp_spec_ub(
             "candidates": int(cand.sum()),
             "time_distspec": t1 - t0,
             "time_total": t2 - t0,
+            "assumptions": assumptions,
         },
     )
     if not len(res):
@@ -222,6 +226,7 @@ def pseudo_spec_ub(
     """
     if eps <= 0:
         raise ValueError("eps must be positive")
+    assumptions = check_requirements(A, "pseudo_spec_ub")
     t0 = time.perf_counter()
     lattice = make_lattice(n, region=region, spacing=spacing, real=real)
     ds = DistSpec(A, n, method=method, device=device, dtype=dtype, batch_size=batch_size)
@@ -234,6 +239,7 @@ def pseudo_spec_ub(
         n=n,
         field=GridField(lattice, F),
         info={
+            "assumptions": assumptions,
             "method": method,
             "f(n)": ds.fn,
             "c_n": ds.c,
