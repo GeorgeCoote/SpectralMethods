@@ -9,3 +9,5 @@ site/
 .ruff_cache/
 .ipynb_checkpoints/
 examples/output/
+docs/_build/
+docs/_autosummary/

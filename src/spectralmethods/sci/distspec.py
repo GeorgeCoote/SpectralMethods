@@ -24,8 +24,8 @@ from collections.abc import Callable
 import numpy as np
 import torch
 
-from ..backend import real_dtype, resolve
-from ..linalg import shifted_sigma_min
+from ..backend import real_dtype, resolve, to_numpy
+from ..linalg import shifted_sigma_min, sparse_shifted_sigma_min
 from ..operators.base import Operator, ResolventControl
 
 __all__ = ["comp_inv_g", "DistSpec", "dist_spec", "dist_spec_reference"]
@@ -172,14 +172,20 @@ class DistSpec:
         self.resolution = resolution if resolution is not None else 1.0 / self.n
         self.batch_size = batch_size
         self.fn = A.f(self.n)
-        self.M, self.Mstar = A.rectangular_truncation(self.n, device=self.device, dtype=self.dtype)
-        self._real_hermitian = A.hermitian and bool(torch.all(self.M.imag == 0))
         self._sparse = self._sparse_star = None
         if method == "sparse":
+            # never densify: large banded truncations stay sparse on the CPU
+            self.M = self.Mstar = None
             self._sparse = A.sparse_block(self.fn, self.n)
             self._sparse_star = (
                 self._sparse if A.hermitian else A.sparse_block(self.n, self.fn).conj().T.tocsr()
             )
+            self._real_hermitian = A.hermitian and not np.any(self._sparse.data.imag)
+        else:
+            self.M, self.Mstar = A.rectangular_truncation(
+                self.n, device=self.device, dtype=self.dtype
+            )
+            self._real_hermitian = A.hermitian and bool(torch.all(self.M.imag == 0))
 
     @property
     def c(self) -> float:
@@ -187,6 +193,9 @@ class DistSpec:
         return self.A.c(self.n)
 
     def _sigma(self, M, z, sparse):
+        if sparse is not None:
+            vals = sparse_shifted_sigma_min(sparse, to_numpy(z))
+            return torch.as_tensor(vals, device=self.device, dtype=real_dtype(self.dtype))
         return shifted_sigma_min(
             M,
             z,

@@ -29,7 +29,7 @@ import math
 import numpy as np
 import torch
 
-from .operators import BandedOperator, BiInfiniteBandedOperator, DiagonalOperator
+from .operators import BandedOperator, BiInfiniteBandedOperator
 from .operators.base import Operator
 from .pde import HermiteOperator, hermite_symbols, laplacian
 
@@ -46,7 +46,6 @@ __all__ = [
     "hatano_nelson",
     "anderson",
     "random_site_potential",
-    "DiagonalOperator",
 ]
 
 #: Exact eigenvalues from Table 2 of the paper: name -> (level index, eigenvalue).
@@ -198,8 +197,11 @@ def hatano_nelson(
     .. math:: (Hu)_x = e^{g}u_{x+1} + e^{-g}u_{x-1} + V_xu_x,
 
     with :math:`V_x` uniform on :math:`[-\text{disorder}/2,\text{disorder}/2]`. Without
-    disorder the spectrum is the ellipse :math:`\{e^{g+i\theta}+e^{-g-i\theta}\}`. Highly
-    non-normal: use pseudospectra, or supply a resolvent control for spectra.
+    disorder the operator is normal (a function of the bilateral shift) with spectrum the
+    ellipse :math:`\{e^{g+i\theta}+e^{-g-i\theta}\}`, while its square truncations are
+    extremely non-normal and have real spectra: finite section converges to the wrong set.
+    With disorder the operator is non-normal; then use pseudospectra, or supply a resolvent
+    control for spectral error bounds.
     """
     diags: dict = {1: math.exp(g), -1: math.exp(-g)}
     if disorder:

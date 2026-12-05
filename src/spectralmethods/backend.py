@@ -109,5 +109,5 @@ def as_tensor(
 def to_numpy(x) -> np.ndarray:
     """Convert a tensor (on any device) or array-like to a numpy array."""
     if isinstance(x, torch.Tensor):
-        return x.detach().cpu().numpy()
+        return x.detach().cpu().resolve_conj().resolve_neg().numpy()
     return np.asarray(x)

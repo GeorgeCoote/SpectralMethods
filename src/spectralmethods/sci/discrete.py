@@ -59,7 +59,10 @@ def cluster_points(points: np.ndarray, radii: np.ndarray) -> np.ndarray:
     if points.size == 0:
         return np.zeros(0, dtype=int)
     d = np.abs(points[:, None] - points[None, :])
-    adj = sp.csr_array(d <= radii[:, None] + radii[None, :])
+    # closed balls; the small relative slack makes exactly touching balls (common, since the
+    # points lie on a lattice) count as intersecting despite rounding
+    slack = 1e-9 * (1.0 + np.abs(points[:, None]) + np.abs(points[None, :]))
+    adj = sp.csr_array(d <= radii[:, None] + radii[None, :] + slack)
     _, labels = csgraph.connected_components(adj, directed=False)
     return labels
 

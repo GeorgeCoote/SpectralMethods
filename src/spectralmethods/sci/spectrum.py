@@ -34,7 +34,7 @@ from ..operators.base import Operator
 from ..results import GridField, PseudospectrumResult, SpectrumResult
 from .distspec import DistSpec, comp_inv_g
 
-__all__ = ["make_lattice", "evaluate_field", "comp_spec_ub", "pseudo_spec_ub"]
+__all__ = ["make_lattice", "evaluate_field", "comp_spec_ub", "pseudo_spec_ub", "refine_spectrum"]
 
 _LARGE_GRID = 2_000_000
 
@@ -238,4 +238,68 @@ def pseudo_spec_ub(
             "lattice_points": len(lattice),
             "time_total": time.perf_counter() - t0,
         },
+    )
+
+
+def refine_spectrum(
+    A: Operator,
+    n: int,
+    result: SpectrumResult,
+    *,
+    levels: int = 3,
+    factor: float = 10.0,
+    max_points: int = 64,
+    **kwargs,
+) -> SpectrumResult:
+    r"""Sharpen the output of :func:`comp_spec_ub` near isolated points by local zooming.
+
+    ``CompSpecUB`` is local: the output near a point only depends on lattice points nearby. So
+    once eigenvalues are roughly located, one may rerun the algorithm on a small window around
+    each output point with a finer lattice (Section 10.1.1 of the paper uses adaptive grid
+    spacing in exactly this way). At each of ``levels`` stages the spacing is divided by
+    ``factor`` and the window is :math:`\pm` (old spacing + old error bound). Every returned
+    point still carries a valid error bound.
+
+    Intended for discrete spectrum; for continuous spectrum the number of points explodes, so
+    at most ``max_points`` (those with the smallest error bounds) are refined.
+
+    Parameters
+    ----------
+    A, n
+        Operator and truncation size (as for :func:`comp_spec_ub`).
+    result
+        A previous ``comp_spec_ub`` output (its lattice spacing is the starting spacing).
+    **kwargs
+        Forwarded to :func:`comp_spec_ub` (``method``, ``device``, ...).
+    """
+    if result.field is None:
+        raise ValueError("result has no lattice information")
+    real = result.field.lattice.is_real
+    h = result.field.lattice.spacing
+    pts, errs = result.points, result.errors
+    for _ in range(levels):
+        if pts.size == 0:
+            break
+        order = np.argsort(errs)[:max_points]
+        pts, errs = pts[order], errs[order]
+        new_h = h / factor
+        new_pts, new_errs = [], []
+        for z, e in zip(pts, errs, strict=True):
+            w = h + min(e, 10 * h)
+            region = (
+                (z.real - w, z.real + w)
+                if real
+                else (z.real - w, z.real + w, z.imag - w, z.imag + w)
+            )
+            sub = comp_spec_ub(A, n, region=region, spacing=new_h, real=real, **kwargs)
+            new_pts.append(sub.points)
+            new_errs.append(sub.errors)
+        pts = np.concatenate(new_pts)
+        errs = np.concatenate(new_errs)
+        pts, idx = np.unique(np.round(pts / new_h) * new_h, return_index=True)
+        errs = errs[idx]
+        h = new_h
+    return SpectrumResult(
+        points=pts, errors=errs, n=n, field=None,
+        info={"refined_from": result.info, "final_spacing": h, "levels": levels},
     )

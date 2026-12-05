@@ -103,6 +103,7 @@ def ess_spec(
     j_values: Sequence[int] | None = None,
     threshold: float | None = None,
     square_width: float | None = None,
+    prefilter: bool = True,
     method: str = "svd",
     device=None,
     dtype=None,
@@ -132,6 +133,13 @@ def ess_spec(
         thresholds :math:`(1/m, 1/(m+1))` become ``(threshold, threshold * m/(m+1))`` and the
         square side :math:`2^{-m}` becomes ``square_width``. Smaller thresholds give a tighter
         enclosure of the essential spectrum but need larger ``n1``. Defaults: the paper's.
+    prefilter
+        Skip squares that provably fail every test. If :math:`c_{n_1}=0` (exact sparsity),
+        :math:`\mu_{m,j}(w)\ge	ilde\gamma_{j}(w)\ge	ilde\gamma_{n_1}(w)` for
+        :math:`j\le n_1` (restricting columns increases the injection modulus, and
+        :math:`	ilde\gamma_j` is non-increasing), and all these functions are 1-Lipschitz, so
+        a square whose centre has :math:`	ilde\gamma_{n_1}>	au_1+` half-diagonal is never
+        selected. This does not change the output, only the cost.
 
     Returns
     -------
@@ -158,11 +166,21 @@ def ess_spec(
     )
     if not js:
         raise ValueError("no admissible j values (need n2 < j <= n1)")
+    active = np.ones(centres.size, dtype=bool)
+    if prefilter and A.c(n) == 0 and centres.size:
+        from .distspec import DistSpec
+
+        half_diag = (width / 2) * (1.0 if real else np.sqrt(2.0))
+        g = to_numpy(DistSpec(A, n, method=method, device=device, dtype=dtype)(centres))
+        active = g <= tau1 + half_diag + 1e-12
     S = np.zeros(centres.size)
     T = np.zeros(centres.size)
+    act_idx = np.flatnonzero(active)
     for j in js:
+        if act_idx.size == 0:
+            break
         offs = _square_samples(m, j, samples_per_square, real, width / 2)
-        w = (centres[:, None] + offs[None, :]).ravel()
+        w = (centres[act_idx, None] + offs[None, :]).ravel()
         if samples_per_square is None:  # restrict to G_j's bounding box
             keep = (np.abs(w.real) <= 2.0**j) & (np.abs(w.imag) <= 2.0**j)
         else:
@@ -172,9 +190,9 @@ def ess_spec(
             mu[keep] = to_numpy(
                 mu_restricted(A, m, j, w[keep], method=method, device=device, dtype=dtype)
             )
-        mu_min = mu.reshape(centres.size, offs.size).min(axis=1)
-        S += mu_min <= tau1
-        T += mu_min <= tau2
+        mu_min = mu.reshape(act_idx.size, offs.size).min(axis=1)
+        S[act_idx] += mu_min <= tau1
+        T[act_idx] += mu_min <= tau2
     scale = (n - m) / len(js)  # rescale counts if j was subsampled
     E = scale * (S + T) - n
     sel = E > 0
@@ -184,5 +202,6 @@ def ess_spec(
         n1,
         n2,
         real,
-        {"E": E, "tested_centres": centres, "j_values": js, "thresholds": (tau1, tau2)},
+        {"E": E, "tested_centres": centres, "j_values": js, "thresholds": (tau1, tau2),
+         "prefiltered_out": int((~active).sum())},
     )

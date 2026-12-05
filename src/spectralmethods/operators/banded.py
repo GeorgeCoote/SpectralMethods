@@ -192,7 +192,7 @@ class MatrixOperator(BandedOperator):
 
 
 def n_to_z(idx: torch.Tensor) -> torch.Tensor:
-    r"""Enumeration :math:`\mathbb{N}\to\mathbb{Z}`: ``0, 1, 2, 3, 4, ... -> 0, 1, -1, 2, -2, ...``."""
+    r"""Enumeration of the integers: indices 0, 1, 2, 3, 4 map to sites 0, 1, -1, 2, -2 (and so on)."""
     idx = torch.as_tensor(idx)
     return torch.where(idx % 2 == 1, (idx + 1) // 2, -(idx // 2))
 

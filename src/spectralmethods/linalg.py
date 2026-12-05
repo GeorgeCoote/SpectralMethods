@@ -19,8 +19,11 @@ batches with several interchangeable methods:
     :math:`\sigma_{\inf}` is tiny compared with :math:`\|B\|`.
 ``"sparse"``
     CPU only, per point: shift-invert Lanczos (ARPACK) on the sparse Gram matrix, followed by
-    the same residual bound. Intended for large banded truncations (``n`` in the tens of
-    thousands).
+    the same residual bound. Much faster for large banded truncations (25x at ``n=1000`` for a
+    pentadiagonal matrix), and always a valid upper bound, but because it works with
+    :math:`B^*B` it becomes inaccurate when :math:`\|B\|/\sigma_{\inf}(B)` exceeds roughly
+    :math:`10^{6}` (e.g. near eigenvalues of operators with large matrix entries). Use it for
+    pseudospectra and moderately conditioned problems; use ``"svd"`` for tight error bounds.
 ``"cholesky"``
     The paper's ``DistSpec`` strategy: find the smallest :math:`l` with :math:`B^*B - (l/n)^2 I`
     not positive definite, by bisection using (batched) Cholesky factorisations. Precision is
@@ -51,6 +54,7 @@ __all__ = [
     "inertia_negative",
     "eigenvalues_to_precision",
     "ldl_negative_direction",
+    "sparse_shifted_sigma_min",
     "SIGMA_METHODS",
 ]
 
@@ -117,7 +121,13 @@ def shifted_sigma_min(
     if m < n:
         raise ValueError("expected a tall (or square) block, m >= n")
     z = torch.as_tensor(z).to(device=M.device, dtype=M.dtype).reshape(-1)
-    out = torch.empty(z.shape, device=M.device, dtype=real_dtype(M.dtype))
+    out_dtype = real_dtype(M.dtype)
+    if method in ("svd", "gram", "cholesky") and M.is_complex():
+        # real matrix and real shifts (self-adjoint problems on the real line): real arithmetic
+        # is several times faster than complex
+        if not torch.any(M.imag) and not torch.any(z.imag):
+            M, z = M.real.contiguous(), z.real.contiguous()
+    out = torch.empty(z.shape, device=M.device, dtype=out_dtype)
     if z.numel() == 0 or n == 0:
         return out.fill_(math.inf) if n == 0 else out
     Itil = torch.zeros(m, n, device=M.device, dtype=M.dtype)
@@ -151,12 +161,30 @@ def shifted_sigma_min(
 
     # sparse: CPU, per point
     Ms = sparse_matrix if sparse_matrix is not None else sp.csr_array(to_numpy(M))
-    Is = sp.csr_array(to_numpy(Itil))
-    zs = to_numpy(z)
+    vals = sparse_shifted_sigma_min(Ms, to_numpy(z), col_offset=col_offset)
+    return torch.as_tensor(vals, device=M.device, dtype=out.dtype)
+
+
+def sparse_shifted_sigma_min(Ms: sp.sparray, z, *, col_offset: int = 0) -> np.ndarray:
+    r"""CPU/sparse version of :func:`shifted_sigma_min` (``method="sparse"``).
+
+    For each shift, computes the eigenvector of the smallest eigenvalue of the sparse Gram
+    matrix :math:`B^*B` by shift-invert Lanczos (ARPACK) and returns the residual
+    :math:`\|Bv\|/\|v\|\ge\sigma_{\inf}(B)`. Cost per shift is a sparse factorisation, so this
+    scales to truncations with tens of thousands of columns when :math:`B` is banded.
+    """
+    Ms = sp.csr_array(Ms)
+    m, n = Ms.shape
+    k = np.arange(n)
+    inside = (k + col_offset) < m
+    Is = sp.csr_array(
+        (np.ones(inside.sum()), ((k + col_offset)[inside], k[inside])), shape=(m, n)
+    )
+    zs = np.atleast_1d(np.asarray(z, dtype=complex))
     vals = np.empty(zs.shape)
     for t, zt in enumerate(zs):
         vals[t] = _sparse_sigma_min(Ms - zt * Is)
-    return torch.as_tensor(vals, device=M.device, dtype=out.dtype)
+    return vals
 
 
 def _cholesky_bisection(G, H, K, z, h, bs, out):

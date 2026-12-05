@@ -40,6 +40,7 @@ __all__ = [
     "plot_convergence",
     "plot_parameter_sweep",
     "compare_with_finite_section",
+    "legend",
 ]
 
 #: Categorical colours in fixed order (validated colour-blind-safe palette).
@@ -93,6 +94,26 @@ def _ax(ax):
     return ax
 
 
+def legend(ax, **kwargs):
+    """Legend below the axes (never on top of the data), skipping empty entries."""
+    handles, labels = ax.get_legend_handles_labels()
+    keep = [(h, lab) for h, lab in zip(handles, labels, strict=True)
+            if lab and not lab.startswith("_") and _has_data(h)]
+    if not keep:
+        return None
+    h, lab = zip(*keep, strict=True)
+    opts = dict(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=min(3, len(h)))
+    opts.update(kwargs)
+    return ax.legend(h, lab, **opts)
+
+
+def _has_data(handle) -> bool:
+    offsets = getattr(handle, "get_offsets", None)
+    if offsets is not None:
+        return len(offsets()) > 0
+    return True
+
+
 def _finish(ax, xlabel="Re(z)", ylabel="Im(z)", title=None, equal=True):
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
@@ -125,7 +146,7 @@ def plot_field(field, ax=None, *, log: bool = True, exact=None, title=None, **kw
                 for k, e in enumerate(np.atleast_1d(exact)):
                     ax.axvline(np.real(e), color=COLORS["exact"], ls=":", lw=1,
                                label="exact" if k == 0 else None)
-            ax.legend()
+            legend(ax)
             return _finish(ax, "x", r"$\tilde\gamma_n(x)$", title, equal=False)
         vals = np.log10(np.maximum(field.values, 1e-300)) if log else field.values
         cs = ax.contourf(lat.x, lat.y, vals, levels=20, cmap=RESOLVENT_CMAP, **kwargs)
@@ -180,7 +201,7 @@ def plot_spectrum(
                            edgecolors=COLORS["exact"], label="exact")
             ax.set_ylim(-1, 1)
             ax.set_yticks([])
-            ax.legend(loc="upper right")
+            legend(ax)
             return _finish(ax, "x", "", title or f"error bound {result.error_bound:.2e}",
                            equal=False)
         if show_errors and pts.size:
@@ -198,7 +219,7 @@ def plot_spectrum(
             ex = np.atleast_1d(exact)
             ax.scatter(ex.real, ex.imag, s=40, facecolors="none", edgecolors=COLORS["exact"],
                        label="exact", zorder=5)
-        ax.legend(loc="upper right")
+        legend(ax)
         return _finish(ax, title=title or f"error bound {result.error_bound:.2e}")
 
 
@@ -224,7 +245,7 @@ def plot_pseudospectrum(
             ax.semilogy(lat.x, F[0], color=COLORS["certified"])
             ax.axhline(result.eps, color=COLORS["highlight"], lw=1.5,
                        label=rf"$\epsilon={result.eps:g}$")
-            ax.legend()
+            legend(ax)
             return _finish(ax, "x", r"bound on $\|R(x,A)\|^{-1}$", title, equal=False)
         if levels is None:
             finite = F[np.isfinite(F) & (F > 0)]
@@ -245,7 +266,7 @@ def plot_pseudospectrum(
             ev = np.atleast_1d(eigenvalues)
             ax.scatter(ev.real, ev.imag, marker="x", s=24, color=COLORS["pollution"],
                        label="eigenvalues", zorder=5)
-            ax.legend(loc="upper right")
+            legend(ax)
         return _finish(
             ax, title=title or rf"$\epsilon$-pseudospectra, $n={result.n}$ "
             rf"(bold: $\epsilon={result.eps:g}$)"
@@ -266,7 +287,7 @@ def plot_essential_spectrum(result, ax=None, *, title: str | None = None, y: flo
         ax.autoscale_view()
         ax.plot([], [], color=COLORS["essential"], lw=6, alpha=0.35,
                 label=rf"$\tilde\Gamma_{{{result.n2},{result.n1}}}$ (essential)")
-        ax.legend(loc="upper right")
+        legend(ax)
         if result.real:
             ax.set_ylim(-1, 1)
             ax.set_yticks([])
@@ -291,7 +312,7 @@ def plot_discrete_spectrum(result, ax=None, *, title: str | None = None):
             for z, h in zip(pts, result.multiplicities, strict=True):
                 ax.annotate(str(int(h)), (z.real, z.imag), textcoords="offset points",
                             xytext=(0, 7), ha="center", fontsize=8, color=_INK2)
-        ax.legend(loc="upper right")
+        legend(ax)
     return ax if title is None else _finish(ax, title=title, equal=False)
 
 
@@ -315,7 +336,7 @@ def plot_convergence(
             ax.loglog(ns, e, marker="o", ms=4, color=palette[k % len(palette)],
                       label=lab or None)
         if len(series) > 1 or next(iter(series)):
-            ax.legend()
+            ax.legend(loc="best")
         return _finish(ax, "n", ylabel, title, equal=False)
 
 
@@ -326,6 +347,7 @@ def plot_parameter_sweep(
     *,
     highlight: Sequence[np.ndarray] | None = None,
     labels: tuple[str, str] = ("spectrum", "discrete spectrum"),
+    highlight_color: str = COLORS["certified"],
     xlabel: str = "spectral estimate",
     ylabel: str = r"$\alpha$",
     title: str | None = None,
@@ -344,8 +366,8 @@ def plot_parameter_sweep(
             hx = np.concatenate([np.real(s) for s in highlight])
             hy = np.concatenate([np.full(len(s), p) for p, s in zip(params, highlight,
                                                                      strict=True)])
-            ax.scatter(hx, hy, s=4, color=COLORS["certified"], label=labels[1])
-        ax.legend(loc="upper right", markerscale=4)
+            ax.scatter(hx, hy, s=4, color=highlight_color, label=labels[1])
+        legend(ax, markerscale=4)
         return _finish(ax, xlabel, ylabel, title, equal=False)
 
 
@@ -375,7 +397,7 @@ def compare_with_finite_section(
                    color=COLORS["finite_section"], label="finite section (reliable)", zorder=4)
         ax.scatter(ev.real[polluted], yv[polluted], marker="x", s=24,
                    color=COLORS["pollution"], label="finite section (pollution)", zorder=4)
-        ax.legend(loc="upper right")
+        legend(ax)
         if title:
             ax.set_title(title, loc="left")
     return ax
