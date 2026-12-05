@@ -29,19 +29,29 @@ Differential operators with polynomial coefficients are written with symbols:
    from spectralmethods.pde import HermiteOperator, hermite_symbols
 
    x, D = hermite_symbols(2)
-   H1 = HermiteOperator(-(D[0]**2 + D[1]**2) + x[0]**2 * x[1]**2)
+   H1 = HermiteOperator(-(D[0]**2 + D[1]**2) + x[0]**2 * x[1]**2, hermitian=True)
+
+Declaring ``hermitian=True`` asserts self-adjointness (which also gives the identity resolvent
+control). With the default ``hermitian=None`` symmetry is checked numerically and used for
+searching on the real line, but spectral error bounds then need an explicit control.
 
 Non-normal operators
 --------------------
 
-For a non-normal operator, the error bounds of ``comp_spec_ub`` are valid only if the operator
-carries a correct resolvent control. For example, if :math:`A` is similar to a normal operator
-with condition number at most 5:
+The error bounds of ``comp_spec_ub`` (and ``DistSpec.error_bound``, ``refine_spectrum``,
+``certify_spectrum``, ...) need resolvent control. There is no default: it is implied only for
+operators explicitly declared self-adjoint (``hermitian=True``; symmetry detected automatically
+when ``HermiteOperator`` or ``MatrixOperator`` get ``hermitian=None`` does not count, since a
+symmetric matrix need not define a self-adjoint operator), and diagonal operators and the library's
+shifts carry the identity. For any other operator these routines raise
+``MissingResolventControl`` until you supply a control. For example, if :math:`A` is similar to
+a normal operator with condition number at most 5:
 
 .. code-block:: python
 
-   from spectralmethods.operators import LinearControl
+   from spectralmethods.operators import IdentityControl, LinearControl
    A.resolvent_control = LinearControl(5.0)
+   # or, if A is normal (or hyponormal): A.resolvent_control = IdentityControl()
 
 Pseudospectra (``pseudo_spec_ub``) never need resolvent control.
 

@@ -30,7 +30,7 @@ import numpy as np
 import torch
 
 from .operators import BandedOperator, BiInfiniteBandedOperator
-from .operators.base import Operator
+from .operators.base import IdentityControl, Operator
 from .pde import HermiteOperator, hermite_symbols, laplacian
 
 __all__ = [
@@ -97,8 +97,8 @@ def imaginary_cubic() -> HermiteOperator:
     r"""The imaginary cubic oscillator :math:`-d^2/dx^2+ix^3` (Figure 3, left).
 
     Non-normal with compact resolvent and simple real positive eigenvalues; no resolvent control
-    is known, so use :func:`~spectralmethods.sci.pseudo_spec_ub` (spectral error bounds from
-    ``comp_spec_ub`` would require a valid ``resolvent_control``).
+    is known, so none is attached: use :func:`~spectralmethods.sci.pseudo_spec_ub`
+    (``comp_spec_ub`` raises unless a valid ``resolvent_control`` is set).
     """
     x, D = hermite_symbols(1)
     return HermiteOperator(-D[0] ** 2 + 1j * x[0] ** 3, hermitian=False, name="-d²/dx² + ix³")
@@ -181,12 +181,14 @@ def shift(bilateral: bool = False) -> Operator:
     circle.
 
     The unilateral shift is not normal, but :math:`\|R(z,S)\|^{-1}=\operatorname{dist}(z,
-    \operatorname{Sp}(S))` still holds (it is an isometry, hence hyponormal), so the default
-    identity resolvent control is valid.
+    \operatorname{Sp}(S))` still holds (it is an isometry, hence hyponormal), so both carry
+    the identity resolvent control.
     """
     if bilateral:
-        return BiInfiniteBandedOperator({-1: 1.0}, name="bilateral shift")
-    return BandedOperator({-1: 1.0}, name="unilateral shift")
+        return BiInfiniteBandedOperator(
+            {-1: 1.0}, resolvent_control=IdentityControl(), name="bilateral shift"
+        )
+    return BandedOperator({-1: 1.0}, resolvent_control=IdentityControl(), name="unilateral shift")
 
 
 def hatano_nelson(
@@ -200,13 +202,18 @@ def hatano_nelson(
     disorder the operator is normal (a function of the bilateral shift) with spectrum the
     ellipse :math:`\{e^{g+i\theta}+e^{-g-i\theta}\}`, while its square truncations are
     extremely non-normal and have real spectra: finite section converges to the wrong set.
-    With disorder the operator is non-normal; then use pseudospectra, or supply a resolvent
-    control for spectral error bounds.
+    Without disorder it therefore carries the identity resolvent control. With disorder the
+    operator is non-normal and no control is attached: use pseudospectra, or set
+    ``resolvent_control`` yourself for spectral error bounds.
     """
     diags: dict = {1: math.exp(g), -1: math.exp(-g)}
+    control = IdentityControl()
     if disorder:
         diags[0] = random_site_potential(disorder / 2, decay=False, seed=seed)
-    return BiInfiniteBandedOperator(diags, name=f"Hatano-Nelson g={g:g}")
+        control = None
+    return BiInfiniteBandedOperator(
+        diags, resolvent_control=control, name=f"Hatano-Nelson g={g:g}"
+    )
 
 
 def anderson(disorder: float = 1.0, seed: int | None = 0) -> BiInfiniteBandedOperator:

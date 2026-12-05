@@ -54,7 +54,9 @@ matrices with bandwidth :math:`b` have :math:`f(n)=n+b` and :math:`c_n=0`. In th
 **Resolvent control** (eq. (3.10)). Functions :math:`g_m` with
 :math:`g_m(\operatorname{dist}(z,\operatorname{Sp}(A)))\le\|R(z,A)\|^{-1}` for :math:`|z|\le m`.
 For normal operators :math:`g_m(x)=x`. Resolvent control turns a bound on the resolvent into a
-bound on the distance to the spectrum. Pseudospectra do not need it. See
+bound on the distance to the spectrum. Pseudospectra do not need it. The package never assumes
+it: the identity is used automatically only for operators explicitly declared self-adjoint, and the
+spectral routines raise if a non-self-adjoint operator has no control attached. See
 :class:`spectralmethods.operators.ResolventControl`.
 
 The key quantity

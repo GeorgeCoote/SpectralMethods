@@ -107,7 +107,9 @@ def comp_spec_ub(
     ----------
     A
         Operator with known dispersion :math:`f` and bound :math:`c_n` (``A.f``, ``A.c``) and
-        resolvent control (``A.resolvent_control``; identity for normal operators).
+        resolvent control (``A.resolvent_control``). Raises
+        :class:`~spectralmethods.operators.MissingResolventControl` if the operator has none
+        (it is implied only by ``hermitian=True``).
     n
         Truncation size: the algorithm uses the :math:`f(n)\times n` matrices
         :math:`P_{f(n)}(A-zI)P_n`.
@@ -137,6 +139,7 @@ def comp_spec_ub(
     >>> bool(res.points.real.min() > -2.05 and res.points.real.max() < 2.05)
     True
     """
+    g = A.resolvent_control  # fail before any expensive work if it is missing
     t0 = time.perf_counter()
     real = A.hermitian if real is None else bool(real)
     lattice = make_lattice(n, region=region, spacing=spacing, real=real)
@@ -149,7 +152,6 @@ def comp_spec_ub(
     with np.errstate(invalid="ignore"):
         cand = mask & (F <= 1.0 / (np.abs(pts) ** 2 + 1.0))
     ciq, cip = np.nonzero(cand)
-    g = A.resolvent_control
     m_c = np.maximum(np.ceil(np.abs(pts[ciq, cip])), 1).astype(np.int64)
     radii = to_numpy(comp_inv_g(n, F[ciq, cip], g, m_c, exact=exact_inverse))
     selected = np.zeros(lattice.shape, dtype=bool)

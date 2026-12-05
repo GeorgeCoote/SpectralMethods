@@ -250,7 +250,9 @@ class HermiteOperator(Operator):
         Whether the operator is (essentially) self-adjoint. ``None`` checks symmetry of the
         matrix numerically. (Symmetry of the matrix is necessary; for polynomial operators
         that are bounded below or of Schrödinger type it is also sufficient, cf. the
-        Faris-Lavine theorem used in Section 10.1.1.)
+        Faris-Lavine theorem used in Section 10.1.1.) Only an explicit ``True`` implies the
+        identity resolvent control; a symmetry detected with ``None`` does not, since e.g.
+        :math:`-d^2/dx^2-x^4` has a symmetric matrix but is not essentially self-adjoint.
     **kwargs
         Forwarded to :class:`~spectralmethods.operators.Operator` (e.g. ``resolvent_control``
         for non-normal operators, ``name``).
@@ -275,8 +277,10 @@ class HermiteOperator(Operator):
         if hermitian is None:
             N = (2 * self.L + 4) ** self.dim if self.dim > 1 else 4 * self.L + 8
             M = self._exact_block(N, N).toarray()
-            hermitian = bool(np.allclose(M, M.conj().T, rtol=1e-12, atol=1e-12))
-        self.hermitian = bool(hermitian)
+            # symmetry is necessary, not sufficient: detected, not declared
+            self._detected_hermitian(np.allclose(M, M.conj().T, rtol=1e-12, atol=1e-12))
+        else:
+            self.hermitian = bool(hermitian)
 
     def _f(self, n: int) -> int:
         if self.dim == 1:
@@ -336,7 +340,7 @@ class HermiteOperator(Operator):
         if self.hermitian:
             return self
         return HermiteOperator(
-            self.expr.adjoint(), hermitian=False, resolvent_control=self.resolvent_control
+            self.expr.adjoint(), hermitian=False, resolvent_control=self._resolvent_control
         )
 
     def __repr__(self) -> str:

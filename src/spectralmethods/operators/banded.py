@@ -16,7 +16,7 @@ import scipy.sparse as sp
 import torch
 
 from ..backend import resolve, to_numpy
-from .base import Operator, Range, _as_range
+from .base import IdentityControl, Operator, Range, _as_range
 
 __all__ = [
     "BandedOperator",
@@ -133,7 +133,8 @@ class DiagonalOperator(BandedOperator):
 
     ``diagonal`` is a scalar, an array (for finitely many prescribed values; requesting larger
     truncations raises) or a vectorised callable of the index. The operator is declared
-    self-adjoint if ``real=True``.
+    self-adjoint if ``real=True``. A diagonal operator is always normal, so its resolvent
+    control defaults to :class:`~spectralmethods.operators.IdentityControl`.
 
     Examples
     --------
@@ -141,6 +142,8 @@ class DiagonalOperator(BandedOperator):
     """
 
     def __init__(self, diagonal: Diagonal, *, real: bool = False, **kwargs) -> None:
+        if kwargs.get("resolvent_control") is None:
+            kwargs["resolvent_control"] = IdentityControl()  # diagonal => normal
         super().__init__({0: diagonal}, hermitian=real, **kwargs)
 
 
@@ -167,9 +170,12 @@ class MatrixOperator(BandedOperator):
             lo, hi = max(0, -k), min(N, N - k)
             vals[lo:hi] = M[np.arange(lo, hi), np.arange(lo, hi) + k]
             diagonals[k] = self._make_diag(vals, k, N, self.pad)
-        if hermitian is None:
+        detect = hermitian is None
+        if detect:
             hermitian = bool(np.allclose(M, M.conj().T)) and self.pad.imag == 0
         super().__init__(diagonals, hermitian=hermitian, **kwargs)
+        if detect:  # a tolerance check is not a declaration (no implied resolvent control)
+            self._detected_hermitian(hermitian)
 
     @staticmethod
     def _make_diag(vals: np.ndarray, k: int, N: int, pad: complex):

@@ -71,7 +71,9 @@ The paper's CamelCase names are also exported as aliases (`sm.sci.CompSpecUB`, �
 * `operators`: operators given by their matrix elements together with the extra information the
   algorithms need: the dispersion function f(n) and bound c_n (eq. 3.9), and the resolvent control
   g (eq. 3.10). Includes banded, diagonal and finite matrices, operators on ℤ, and operator
-  arithmetic.
+  arithmetic. Resolvent control is never assumed: it is the identity only for operators declared
+  self-adjoint (and diagonal ones), and spectral error bounds for any other operator raise until a
+  control is supplied.
 * `pde`: differential operators with polynomial coefficients on $L^2(\mathbb{R}^d)$, any $d$,
   expressed exactly in the tensor Hermite basis (§7.1, §10.1), using a small non-commutative
   symbolic algebra (`x[0] * D[0]` is not `D[0] * x[0]`).

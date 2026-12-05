@@ -22,7 +22,11 @@ For banded matrices with bandwidth :math:`b` one can take :math:`f(n)=n+b`, :mat
 **Resolvent control** (eq. (3.10)). A family :math:`g=\{g_m\}` of strictly increasing
 continuous functions vanishing at zero with
 :math:`g_m(\operatorname{dist}(z,\operatorname{Sp}(A))) \le \|R(z,A)\|^{-1}` for :math:`|z|\le m`.
-For normal operators :math:`g_m(x)=x`; this is the default. See :class:`ResolventControl`.
+For normal operators :math:`g_m(x)=x`. There is **no default**: the identity is used only for
+operators explicitly declared self-adjoint (``hermitian=True``; symmetry detected numerically
+does not count), where it follows from the spectral theorem; otherwise a control must be
+supplied, and algorithms that need one raise :class:`MissingResolventControl` if it is absent.
+See :class:`ResolventControl`.
 
 Subclasses only need to implement :meth:`Operator.entries` (vectorised matrix elements) or,
 for efficiency, override :meth:`Operator.block`.
@@ -30,6 +34,7 @@ for efficiency, override :meth:`Operator.block`.
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from numbers import Number
@@ -47,6 +52,7 @@ __all__ = [
     "SumOperator",
     "ScaledOperator",
     "IdentityOperator",
+    "MissingResolventControl",
     "ResolventControl",
     "IdentityControl",
     "LinearControl",
@@ -97,6 +103,10 @@ class ResolventControl(ABC):
         search routine ``CompInvg`` of the paper (eq. (6.3)).
         """
         return None
+
+
+class MissingResolventControl(ValueError):
+    """Raised when an algorithm needs resolvent control (eq. (3.10)) that was not supplied."""
 
 
 class IdentityControl(ResolventControl):
@@ -153,6 +163,49 @@ class FunctionControl(ResolventControl):
         return None if self._inv is None else self._inv(m, y)
 
 
+def _scaled_control(g: ResolventControl | None, alpha: complex) -> ResolventControl | None:
+    r"""Resolvent control of :math:`\alpha A` from that of :math:`A`.
+
+    For :math:`|z|\le m`, :math:`\|R(z,\alpha A)\|^{-1}=|\alpha|\,\|R(z/\alpha,A)\|^{-1}` and
+    :math:`|z/\alpha|\le\lceil m/|\alpha|\rceil`, so
+    :math:`g'_m(x)=|\alpha|\,g_{\lceil m/|\alpha|\rceil}(x/|\alpha|)` is valid for
+    :math:`\alpha A`.
+    """
+    a = abs(alpha)
+    if g is None or a == 0:
+        return None
+    if isinstance(g, (IdentityControl, LinearControl)):
+        return g  # both are invariant under scaling
+
+    def m_of(m: int) -> int:
+        return max(1, math.ceil(m / a))
+
+    def g_new(m, x):
+        return a * g(m_of(m), x / a)
+
+    def inv_new(m, y):
+        inv = g.inverse(m_of(m), y / a)
+        return None if inv is None else a * inv
+
+    return FunctionControl(g_new, inv_new)
+
+
+def _shifted_control(g: ResolventControl | None, c: complex) -> ResolventControl | None:
+    r"""Resolvent control of :math:`A+cI` from that of :math:`A`.
+
+    :math:`\|R(z,A+c)\|=\|R(z-c,A)\|`, :math:`\operatorname{dist}(z,\operatorname{Sp}(A+c))
+    =\operatorname{dist}(z-c,\operatorname{Sp}(A))` and :math:`|z-c|\le m+\lceil|c|\rceil` for
+    :math:`|z|\le m`, so :math:`g'_m=g_{m+\lceil|c|\rceil}` is valid for :math:`A+cI`.
+    """
+    if g is None:
+        return None
+    k = math.ceil(abs(c))
+    if k == 0 or isinstance(g, (IdentityControl, LinearControl)):
+        return g  # independent of m
+
+    return FunctionControl(lambda m, x: g(m + k, x), lambda m, y: g.inverse(m + k, y))
+
+
 # ---------------------------------------------------------------------------------------------
 # Operators
 # ---------------------------------------------------------------------------------------------
@@ -172,12 +225,19 @@ class Operator(ABC):
         The null sequence :math:`c_n` with :math:`D_{f,n}(A)\le c_n`. Defaults to ``0`` (exact
         sparsity, e.g. banded matrices).
     resolvent_control
-        The family :math:`\{g_m\}` of eq. (3.10). Defaults to :class:`IdentityControl`, which
-        is correct for normal operators. **Supplying an incorrect control invalidates error
-        bounds for the spectrum** (pseudospectra never need it).
+        The family :math:`\{g_m\}` of eq. (3.10). There is no default: if omitted, the control
+        is :class:`IdentityControl` when ``hermitian=True`` is declared (valid by the spectral
+        theorem) and *unknown* otherwise, in which case the algorithms that need it (spectra with error
+        bounds, ``DistSpec.error_bound``, certification) raise
+        :class:`MissingResolventControl`. Pseudospectra never need it. **Supplying an incorrect
+        control invalidates error bounds for the spectrum.**
     hermitian
         Whether the operator is self-adjoint. Some routines (spectral gap, classification)
-        require this, and others use it to restrict searches to the real line.
+        require this, and others use it to restrict searches to the real line. Passing
+        ``True`` (or setting ``A.hermitian = True``) is a *declaration* and implies
+        :class:`IdentityControl`; subclasses that detect symmetry numerically (``None``
+        arguments of :class:`~spectralmethods.pde.HermiteOperator` and
+        :class:`~spectralmethods.operators.MatrixOperator`) set the flag without implying it.
     name
         Optional human-readable label used in plots and ``repr``.
     """
@@ -193,8 +253,8 @@ class Operator(ABC):
     ) -> None:
         self._dispersion = dispersion
         self._dispersion_bound = dispersion_bound
-        self.resolvent_control = resolvent_control or IdentityControl()
-        self.hermitian = bool(hermitian)
+        self._resolvent_control = resolvent_control
+        self.hermitian = bool(hermitian)  # an explicit argument counts as a declaration
         self.name = name
 
     # -- information in Lambda ---------------------------------------------------------------
@@ -219,6 +279,65 @@ class Operator(ABC):
     def c(self, n: int) -> float:
         """Dispersion bound :math:`c_n \\ge D_{f,n}(A)` (0 if not specified)."""
         return 0.0 if self._dispersion_bound is None else float(self._dispersion_bound(int(n)))
+
+    @property
+    def hermitian(self) -> bool:
+        """Whether the operator is self-adjoint (declared, or detected numerically)."""
+        return self._hermitian
+
+    @hermitian.setter
+    def hermitian(self, value: bool) -> None:
+        self._hermitian = bool(value)
+        self._hermitian_declared = self._hermitian
+
+    def _detected_hermitian(self, value: bool) -> None:
+        """Record self-adjointness found by a numerical check (not a declaration).
+
+        It is used for e.g. restricting searches to the real line, but does not imply
+        identity resolvent control: matrix symmetry does not certify self-adjointness.
+        """
+        self._hermitian = bool(value)
+        self._hermitian_declared = False
+
+    def _control_or_none(self) -> ResolventControl | None:
+        if self._resolvent_control is not None:
+            return self._resolvent_control
+        return IdentityControl() if self._hermitian_declared else None
+
+    @property
+    def has_resolvent_control(self) -> bool:
+        """``True`` if resolvent control is known (supplied, or implied by a declared
+        ``hermitian=True``)."""
+        return self._control_or_none() is not None
+
+    @property
+    def resolvent_control(self) -> ResolventControl:
+        r"""The family :math:`\{g_m\}` of eq. (3.10).
+
+        Raises :class:`MissingResolventControl` if none was supplied and the operator was not
+        declared self-adjoint (self-adjointness detected numerically does not count).
+        """
+        g = self._control_or_none()
+        if g is None:
+            detected = (
+                " Self-adjointness was only detected from matrix symmetry, which does not "
+                "certify it: pass hermitian=True if the operator is self-adjoint."
+                if self._hermitian
+                else ""
+            )
+            raise MissingResolventControl(
+                f"{self!r} has no resolvent control. Error bounds for the spectrum need g_m "
+                "with g_m(dist(z, Sp(A))) <= ||R(z, A)||^{-1} for |z| <= m (eq. (3.10)): pass "
+                "resolvent_control=... (e.g. IdentityControl() if the operator is normal or "
+                "hyponormal, LinearControl(kappa) if it is similar to a normal operator with "
+                "condition number <= kappa), or use pseudo_spec_ub, which needs none."
+                + detected
+            )
+        return g
+
+    @resolvent_control.setter
+    def resolvent_control(self, g: ResolventControl | None) -> None:
+        self._resolvent_control = g
 
     def g(self, m: int, x: torch.Tensor) -> torch.Tensor:
         """Shorthand for ``self.resolvent_control(m, x)``."""
@@ -372,10 +491,13 @@ class AdjointOperator(Operator):
         super().__init__(
             dispersion=A._dispersion,
             dispersion_bound=A._dispersion_bound,
-            resolvent_control=A.resolvent_control,
+            # valid for A*: ||R(conj z, A*)|| = ||R(z, A)|| and Sp(A*) = conj Sp(A)
+            resolvent_control=A._resolvent_control,
             hermitian=A.hermitian,
             name=f"{A.name}*" if A.name else None,
         )
+        if not A._hermitian_declared:
+            self._detected_hermitian(A.hermitian)
         self.A = A
 
     def entries(self, i, j):
@@ -416,15 +538,39 @@ def _combine_f(*ops: Operator) -> Callable[[int], int] | None:
     return lambda n: max(op.f(n) for op in ops)
 
 
+def _identity_multiple(op: Operator) -> complex | None:
+    """``c`` if ``op`` is (structurally) ``c * I``, else ``None``."""
+    if isinstance(op, IdentityOperator):
+        return 1.0
+    if isinstance(op, ScaledOperator):
+        inner = _identity_multiple(op.A)
+        return None if inner is None else op.alpha * inner
+    return None
+
+
 class SumOperator(Operator):
-    r""":math:`A+B`. Dispersion :math:`f=\max(f_A,f_B)`, bound :math:`c_n^A+c_n^B`."""
+    r""":math:`A+B`. Dispersion :math:`f=\max(f_A,f_B)`, bound :math:`c_n^A+c_n^B`.
+
+    Resolvent control is not inherited (a sum of normal operators need not be normal) unless
+    the sum is self-adjoint, or one term is a scalar multiple :math:`cI` of the identity (as
+    in ``A + c``), in which case it is shifted (:math:`g'_m=g_{m+\lceil|c|\rceil}`). Otherwise
+    set ``resolvent_control`` on the result if one is known.
+    """
 
     def __init__(self, A: Operator, B: Operator) -> None:
+        control = None
+        if (c := _identity_multiple(B)) is not None:
+            control = _shifted_control(A._control_or_none(), c)
+        elif (c := _identity_multiple(A)) is not None:
+            control = _shifted_control(B._control_or_none(), c)
         super().__init__(
             dispersion=_combine_f(A, B),
             dispersion_bound=lambda n: A.c(n) + B.c(n),
+            resolvent_control=control,
             hermitian=A.hermitian and B.hermitian,
         )
+        if not (A._hermitian_declared and B._hermitian_declared):
+            self._detected_hermitian(self.hermitian)
         self.A, self.B = A, B
 
     def entries(self, i, j):
@@ -448,8 +594,11 @@ class ScaledOperator(Operator):
         super().__init__(
             dispersion=A._dispersion,
             dispersion_bound=lambda n: abs(alpha) * A.c(n),
+            resolvent_control=_scaled_control(A._control_or_none(), alpha),
             hermitian=A.hermitian and is_real,
         )
+        if not (A._hermitian_declared and is_real):
+            self._detected_hermitian(self.hermitian)
         self.alpha = alpha.real if is_real else alpha
         self.A = A
 

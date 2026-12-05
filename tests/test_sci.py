@@ -10,6 +10,7 @@ from spectralmethods.operators import (
     DiagonalOperator,
     FunctionControl,
     LinearControl,
+    MissingResolventControl,
 )
 from spectralmethods.sci import (
     Box,
@@ -109,6 +110,23 @@ def test_comp_spec_ub_respects_resolvent_control():
     res_normal = comp_spec_ub(library.harmonic_oscillator(), 30, region=(0, 4, -1, 1),
                               spacing=0.1, real=False)
     assert res.error_bound >= res_normal.error_bound
+
+
+def test_comp_spec_ub_insists_on_resolvent_control():
+    A = library.imaginary_cubic()  # non-normal, no known control
+    with pytest.raises(MissingResolventControl):
+        comp_spec_ub(A, 20, region=(0, 2, -1, 1), spacing=0.5)
+    with pytest.raises(MissingResolventControl):
+        DistSpec(A, 20).error_bound(torch.tensor([1.0 + 0j]))
+    # pseudospectra need none
+    pseudo_spec_ub(A, 20, 0.5, region=(0, 2, -1, 1), spacing=0.5)
+
+
+def test_comp_spec_ub_shifted_shift_bounds_hold():
+    S = library.shift() + (0.5 + 0.5j)  # Sp = closed unit disc centred at 0.5 + 0.5i
+    res = comp_spec_ub(S, 40, region=(-1, 2, -1, 2), spacing=0.1)
+    dist = np.maximum(np.abs(res.points - (0.5 + 0.5j)) - 1, 0)
+    assert len(res) > 100 and np.all(dist <= res.errors + 1e-12)
 
 
 def test_anharmonic_v1_ground_state():
