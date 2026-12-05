@@ -21,9 +21,11 @@ def main(full=False, show=False):
     ns = (1000, 2000, 5000) if full else (400, 900, 1600)
     xs = np.linspace(0, 10, 501 if full else 201)
     with viz.style():
-        fig = plt.figure(figsize=(13, 6))
-        gs = fig.add_gridspec(len(ns), 2)
+        fig = plt.figure(figsize=(13, 7))
+        gs = fig.add_gridspec(len(ns), 2, hspace=0.45, wspace=0.25)
         left = [fig.add_subplot(gs[i, 0]) for i in range(len(ns))]
+        for ax in left[1:]:
+            ax.sharex(left[0])
         right = fig.add_subplot(gs[:, 1])
     for ax, n in zip(left, ns, strict=True):
         with timed(f"DistSpec n={n}"):
@@ -42,8 +44,10 @@ def main(full=False, show=False):
 
     # error bounds of the first few eigenvalues as n grows
     conv_ns = [200, 400, 800, 1600] + ([3200, 6400] if full else [])
-    first = np.sort(H1.finite_section_eigenvalues(1600).real)[:4]
-    bounds = {f"λ{k} ≈ {lam:.4f}": [] for k, lam in enumerate(first)}
+    # distinct eigenvalues (the spectrum has multiplicities by the x1 <-> x2 symmetry)
+    ev = np.sort(H1.finite_section_eigenvalues(1600).real)
+    first = ev[np.concatenate([[True], np.diff(ev) > 1e-6])][:4]
+    bounds = {f"λ ≈ {lam:.4f}": [] for lam in first}
     for n in conv_ns:
         with timed(f"error bounds n={n}"):
             for b, lam in zip(bounds.values(), first, strict=True):

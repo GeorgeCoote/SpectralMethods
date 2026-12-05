@@ -100,6 +100,20 @@ Each script in [`examples/`](examples) reproduces part of §10 of the paper. Run
 | `06_towers_and_decisions.py` | Height-2 towers: TestSpec, SpecGap, SpecClass |
 | `07_non_normal_hatano_nelson.py` | Non-normal operators: finite section converges to the wrong set |
 
+Table 2 as reproduced by `02_anharmonic_table2.py`. Each entry is the computed eigenvalue ±
+its certified error bound, run on a 6-core laptop CPU in seconds per entry:
+
+| potential | exact | n = 250 | n = 500 | paper, n = 500 |
+|---|---|---|---|---|
+| V₁ | E₀ = −2 | −2 ± 1.4e−6 | −2 ± 6.2e−9 | −2 ± 2e−8 |
+| V₂ | E₁ = −9 | −9 ± 1.6e−5 | −9 ± 1.3e−8 | −9 ± 2e−8 |
+| V₃ | E₀ = 3/8 | 0.37515 ± 0.026 | 0.37507 ± 1.3e−3 | 0.375 ± 1.6e−4 |
+| V₄ | E₁ = 9/8 | 1.12519 ± 0.055 | 1.12383 ± 2.8e−3 | 1.125 ± 6.0e−4 |
+
+V₃ and V₄ have degree-10 potentials, so their truncations have entries around 10¹³. In double
+precision this limits the attainable bound; the paper used quadruple precision for these. Every
+bound above still contains the exact value.
+
 ![Perturbed almost Mathieu operator](docs/images/fig5_almost_mathieu.png)
 
 **Not yet covered:** Table 3 and Figure 4 use non-polynomial coefficients (e.g. $\cos x$,

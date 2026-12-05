@@ -48,7 +48,8 @@ def main(full=False, show=False):
               "eigenvalues")
 
     with viz.style():
-        fig, (top, bottom) = plt.subplots(2, 1, figsize=(9, 11), sharex=True)
+        fig, (top, bottom) = plt.subplots(2, 1, figsize=(9, 12), sharex=True,
+                                          gridspec_kw={"hspace": 0.35})
     viz.plot_parameter_sweep(alphas, fs_ok, ax=top, highlight=fs_bad,
                              labels=("finite section (reliable)", "finite section (pollution)"),
                              highlight_color=viz.COLORS["pollution"], title="finite section")

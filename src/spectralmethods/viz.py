@@ -231,6 +231,7 @@ def plot_pseudospectrum(
     eigenvalues=None,
     show_points: bool = False,
     title: str | None = None,
+    equal_aspect: bool = True,
 ):
     r"""Contour plot of the certified bound :math:`\tilde\gamma_n(z)+c_n\ge\|R(z,A)\|^{-1}`.
 
@@ -269,7 +270,7 @@ def plot_pseudospectrum(
             legend(ax)
         return _finish(
             ax, title=title or rf"$\epsilon$-pseudospectra, $n={result.n}$ "
-            rf"(bold: $\epsilon={result.eps:g}$)"
+            rf"(bold: $\epsilon={result.eps:g}$)", equal=equal_aspect
         )
 
 

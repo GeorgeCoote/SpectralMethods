@@ -2,7 +2,11 @@
 
 Left: the imaginary cubic oscillator -d^2/dx^2 + i x^3 (compact resolvent, real eigenvalues,
 strongly non-normal). Right: the imaginary Airy operator -d^2/dx^2 + i x, whose spectrum is
-*empty* while its pseudospectra are huge; finite section produces spurious eigenvalues.
+*empty* while its pseudospectra are huge; every eigenvalue that finite section produces is
+spurious (at n = 1000 they lie near Im z = +-40, hence the tall window). The true level sets of
+the Airy resolvent norm are vertical lines; near Im z = +-40 the truncation is not yet large
+enough and the certified contours bend inwards. They remain valid, because the computed values
+are upper bounds on the reciprocal resolvent norm.
 
 Every contour level eps encloses lattice points guaranteed to lie in Sp_eps. We use the
 sparse kernel for speed: it returns upper bounds on the reciprocal resolvent norm, so the
@@ -31,20 +35,20 @@ def main(full=False, show=False):
     A = library.imaginary_cubic()
     with timed("imaginary cubic"):
         res = pseudo_spec_ub(A, n, 1e-2, region=(-5, 30, -15, 15), spacing=h, method="sparse")
-    res.plot(ax=axes[0], levels=10.0 ** np.arange(-3, 4), eigenvalues=CUBIC_EIGS,
+    res.plot(ax=axes[0], levels=10.0 ** np.arange(-5, 2), eigenvalues=CUBIC_EIGS,
              title=r"$-d^2/dx^2+ix^3$: certified $\epsilon$-pseudospectra")
 
     B = library.imaginary_airy()
     with timed("imaginary Airy"):
-        res = pseudo_spec_ub(B, n, 1e-2, region=(0, 5.5, -2, 2), spacing=h / 5, method="sparse")
+        res = pseudo_spec_ub(B, n, 1e-2, region=(0, 5.5, -45, 45), spacing=h, method="sparse")
     res.plot(ax=axes[1], levels=10.0 ** np.arange(-6, 1),
-             title=r"$-d^2/dx^2+ix$: empty spectrum")
+             title=r"$-d^2/dx^2+ix$: empty spectrum", equal_aspect=False)
     fs = B.finite_section_eigenvalues(n)
-    fs = fs[(fs.real < 5.5) & (np.abs(fs.imag) < 2)]
+    fs = fs[(fs.real < 5.5) & (np.abs(fs.imag) < 45)]
     axes[1].scatter(fs.real, fs.imag, marker="x", s=24, color=viz.COLORS["pollution"],
                     label="finite section", zorder=5)
     viz.legend(axes[1])
-    print(f"finite section of the Airy operator has {len(fs)} spurious eigenvalues in view")
+    print(f"finite section of the Airy operator: {len(fs)} spurious eigenvalues in view")
     save(fig, "fig3_pseudospectra", show)
 
 
