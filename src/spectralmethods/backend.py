@@ -35,6 +35,7 @@ __all__ = [
     "get_default_dtype",
     "set_default_dtype",
     "default_device",
+    "float64_evaluation",
     "resolve",
     "real_dtype",
     "as_tensor",
@@ -79,6 +80,27 @@ def default_device(device: str | torch.device) -> Iterator[None]:
         yield
     finally:
         _DEVICE = old
+
+
+@contextlib.contextmanager
+def float64_evaluation() -> Iterator[None]:
+    """Context manager making ``torch.float64`` torch's default floating dtype temporarily.
+
+    User callables (diagonals, matrix elements) receive integer index tensors, and expressions
+    such as ``1.0 / (i + 1)`` then produce tensors of torch's default dtype, ``float32`` unless
+    changed, silently rounding matrix elements to single precision. The operators evaluate such
+    callables inside this context. It changes process-wide torch state for its duration, so it
+    is not safe to evaluate operators from several threads at once with different defaults.
+    """
+    old = torch.get_default_dtype()
+    if old == torch.float64:
+        yield
+        return
+    torch.set_default_dtype(torch.float64)
+    try:
+        yield
+    finally:
+        torch.set_default_dtype(old)
 
 
 def resolve(

@@ -167,3 +167,14 @@ def test_shifted_resolvent_control():
     assert not (BandedOperator({0: 1.0, 1: 2.0}) + 1).has_resolvent_control
     # a genuine sum of two operators is still not inherited
     assert not (S + S).has_resolvent_control
+
+
+def test_entries_are_double_precision():
+    assert torch.get_default_dtype() == torch.float32  # torch default, single precision
+    A = BandedOperator({0: 0.1, 1: 0.5j})  # scalars were stored in float32
+    assert A.block(2, 2)[0, 0].item() == 0.1 and A.sparse_block(2, 2).toarray()[0, 0] == 0.1
+    D = DiagonalOperator(lambda i: 1.0 / (i + 1))  # float32 under the default dtype
+    assert D.block(3, 3)[2, 2].item() == 1 / 3 and D.sparse_block(3, 3).toarray()[2, 2] == 1 / 3
+    F = FunctionOperator(lambda i, j: 1.0 / (i + j + 1), dispersion=lambda n: n)
+    assert F.matrix(3)[1, 1].item() == 1 / 3
+    assert torch.get_default_dtype() == torch.float32  # restored afterwards

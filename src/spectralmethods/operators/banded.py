@@ -15,7 +15,7 @@ import numpy as np
 import scipy.sparse as sp
 import torch
 
-from ..backend import resolve, to_numpy
+from ..backend import float64_evaluation, resolve, to_numpy
 from .base import IdentityControl, Operator, Range, _as_range
 
 __all__ = [
@@ -33,9 +33,12 @@ Diagonal = Callable[[torch.Tensor], torch.Tensor] | Number | np.ndarray | torch.
 def _eval_diag(d: Diagonal, idx: torch.Tensor) -> torch.Tensor:
     """Evaluate a diagonal specification at integer positions ``idx``."""
     if callable(d):
-        return torch.as_tensor(d(idx), device=idx.device)
+        with float64_evaluation():  # so that e.g. 1.0 / (i + 1) is not computed in float32
+            return torch.as_tensor(d(idx), device=idx.device)
     if isinstance(d, Number):
-        return torch.full(idx.shape, d, device=idx.device)
+        # explicit dtype: torch.full would use the default dtype (float32), rounding the value
+        dtype = torch.complex128 if isinstance(d, complex) else torch.float64
+        return torch.full(idx.shape, d, dtype=dtype, device=idx.device)
     arr = torch.as_tensor(np.asarray(d) if not isinstance(d, torch.Tensor) else d)
     if idx.numel() and int(idx.max()) >= arr.shape[0]:
         raise IndexError("finite diagonal array is too short for the requested truncation")
@@ -51,6 +54,8 @@ class BandedOperator(Operator):
         Mapping ``offset -> diagonal``. Offset ``k`` stores :math:`A_{i,i+k}` (``k > 0`` is a
         superdiagonal, ``k < 0`` a subdiagonal). Each diagonal is either a scalar, or a
         vectorised callable ``d(i)`` of the *row* index ``i`` (0-based, integer tensor).
+        Callables are evaluated with ``float64`` as torch's default dtype (see
+        :func:`~spectralmethods.backend.float64_evaluation`).
     hermitian
         Declare the operator self-adjoint. If ``None``, this is not inferred (pass it
         explicitly when true, e.g. for Jacobi operators).

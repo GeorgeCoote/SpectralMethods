@@ -43,7 +43,7 @@ import numpy as np
 import scipy.sparse as sp
 import torch
 
-from ..backend import resolve, to_numpy
+from ..backend import float64_evaluation, resolve, to_numpy
 
 __all__ = [
     "Operator",
@@ -461,7 +461,8 @@ class FunctionOperator(Operator):
     Parameters
     ----------
     entries
-        ``entries(i, j)`` returning :math:`A_{ij}` for broadcastable integer tensors (0-based).
+        ``entries(i, j)`` returning :math:`A_{ij}` for broadcastable integer tensors (0-based),
+        evaluated with ``float64`` as torch's default dtype.
     **kwargs
         Passed to :class:`Operator` (``dispersion``, ``dispersion_bound``, ...).
 
@@ -481,7 +482,8 @@ class FunctionOperator(Operator):
         self._entries = entries
 
     def entries(self, i, j):
-        return torch.as_tensor(self._entries(i, j))
+        with float64_evaluation():  # so that e.g. 1.0 / (i + j + 1) is not computed in float32
+            return torch.as_tensor(self._entries(i, j))
 
 
 class AdjointOperator(Operator):
