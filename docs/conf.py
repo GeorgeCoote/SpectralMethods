@@ -43,7 +43,7 @@ sphinx_gallery_conf = {
     "examples_dirs": "../examples",
     "gallery_dirs": "auto_examples",
     "filename_pattern": r"\d\d_\w+\.py$",  # execute every numbered example
-    "ignore_pattern": r"_common\.py|0[4-7]_\w+\.py",
+    "ignore_pattern": r"_common\.py|0[5-7]_\w+\.py",
     "within_subsection_order": "sphinx_gallery.sorting.FileNameSortKey",
     "download_all_examples": False,
     "image_scrapers": ("gallery_scraper.tight_matplotlib_scraper",),
