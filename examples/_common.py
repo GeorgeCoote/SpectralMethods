@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 import matplotlib
 
-matplotlib.use("Agg")
+if "--show" not in sys.argv:
+    matplotlib.use("Agg")  # no display needed; --show keeps the interactive default
 
-FIG_DIR = Path(__file__).resolve().parent.parent / "docs" / "images"
+ROOT = Path(__file__).resolve().parent.parent
+FIG_DIR = ROOT / "docs" / "images"
 
 
 def parser(description: str) -> argparse.ArgumentParser:
@@ -26,7 +29,7 @@ def save(fig, name: str, show: bool = False) -> Path:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     path = FIG_DIR / f"{name}.png"
     fig.savefig(path, dpi=130, bbox_inches="tight")
-    print(f"saved {path}")
+    print(f"saved {path.relative_to(ROOT).as_posix()}")
     if show:
         import matplotlib.pyplot as plt
 

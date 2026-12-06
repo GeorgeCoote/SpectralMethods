@@ -15,4 +15,5 @@ spectral computations via the Solvability Complexity Index hierarchy*, J. Eur. M
 
    theory
    usage
+   auto_examples/index
    api

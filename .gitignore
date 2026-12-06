@@ -11,3 +11,5 @@ site/
 examples/output/
 docs/_build/
 docs/_autosummary/
+docs/auto_examples/
+docs/sg_execution_times.rst
