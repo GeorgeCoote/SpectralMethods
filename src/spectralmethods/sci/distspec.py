@@ -24,7 +24,7 @@ from collections.abc import Callable
 import numpy as np
 import torch
 
-from ..backend import real_dtype, resolve, to_numpy
+from ..backend import resolve, to_numpy
 from ..linalg import shifted_sigma_min, sparse_shifted_sigma_min
 from ..operators.base import Operator, ResolventControl
 
@@ -195,7 +195,7 @@ class DistSpec:
     def _sigma(self, M, z, sparse):
         if sparse is not None:
             vals = sparse_shifted_sigma_min(sparse, to_numpy(z))
-            return torch.as_tensor(vals, device=self.device, dtype=real_dtype(self.dtype))
+            return torch.as_tensor(vals, device=self.device, dtype=self.dtype.to_real())
         return shifted_sigma_min(
             M,
             z,
@@ -217,7 +217,7 @@ class DistSpec:
         else:
             s2 = self._sigma(self.Mstar, z_t.conj(), self._sparse_star)
             out = torch.minimum(s1, s2)
-        return out.reshape(shape).to(real_dtype(self.dtype))
+        return out.reshape(shape).to(self.dtype.to_real())
 
     def upper_bound(self, z) -> torch.Tensor:
         r"""Upper bound :math:`\tilde\gamma_n(z,A) + c_n \ge \|R(z,A)\|^{-1}`."""

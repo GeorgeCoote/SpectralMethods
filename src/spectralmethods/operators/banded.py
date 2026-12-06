@@ -208,7 +208,7 @@ class MatrixOperator(BandedOperator):
         for k in offsets:
             vals = np.zeros(N, dtype=np.complex128)
             lo, hi = max(0, -k), min(N, N - k)
-            vals[lo:hi] = M[np.arange(lo, hi), np.arange(lo, hi) + k]
+            vals[lo:hi] = np.diagonal(M, k)
             diagonals[k] = self._make_diag(vals, k, N, self.pad)
         self._exactly_hermitian = bool(np.array_equal(M, M.conj().T)) and self.pad.imag == 0
         super().__init__(diagonals, hermitian=bool(hermitian), **kwargs)

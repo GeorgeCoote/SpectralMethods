@@ -45,10 +45,9 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 import torch
 
-from .backend import real_dtype, to_numpy
+from .backend import to_numpy
 
 __all__ = [
-    "rect_identity",
     "shifted_sigma_min",
     "is_pos_def",
     "inertia_negative",
@@ -59,11 +58,6 @@ __all__ = [
 ]
 
 SIGMA_METHODS = ("svd", "gram", "sparse", "cholesky")
-
-
-def rect_identity(m: int, n: int, *, device=None, dtype=None) -> torch.Tensor:
-    r"""The :math:`m\times n` matrix :math:`P_mIP_n` (ones on the leading diagonal)."""
-    return torch.eye(m, n, device=device, dtype=dtype)
 
 
 def _batches(k: int, batch_size: int):
@@ -121,7 +115,7 @@ def shifted_sigma_min(
     if m < n:
         raise ValueError("expected a tall (or square) block, m >= n")
     z = torch.as_tensor(z).to(device=M.device, dtype=M.dtype).reshape(-1)
-    out_dtype = real_dtype(M.dtype)
+    out_dtype = M.dtype.to_real()
     if method in ("svd", "gram", "cholesky") and M.is_complex():
         # real matrix and real shifts (self-adjoint problems on the real line): real arithmetic
         # is several times faster than complex

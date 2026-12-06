@@ -37,7 +37,6 @@ __all__ = [
     "default_device",
     "float64_evaluation",
     "resolve",
-    "real_dtype",
     "as_tensor",
     "to_numpy",
 ]
@@ -113,11 +112,6 @@ def resolve(
     )
 
 
-def real_dtype(dtype: torch.dtype) -> torch.dtype:
-    """Real dtype matching a complex dtype (``complex128 -> float64``)."""
-    return {torch.complex128: torch.float64, torch.complex64: torch.float32}.get(dtype, dtype)
-
-
 def as_tensor(
     x, *, device: str | torch.device | None = None, dtype: torch.dtype | None = None
 ) -> torch.Tensor:
@@ -131,5 +125,5 @@ def as_tensor(
 def to_numpy(x) -> np.ndarray:
     """Convert a tensor (on any device) or array-like to a numpy array."""
     if isinstance(x, torch.Tensor):
-        return x.detach().cpu().resolve_conj().resolve_neg().numpy()
+        return x.numpy(force=True)
     return np.asarray(x)
