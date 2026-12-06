@@ -92,7 +92,10 @@ The paper's CamelCase names are also exported as aliases (`sm.sci.CompSpecUB`, โ
 ## Examples
 
 Each script in [`examples/`](examples) reproduces part of ยง10 of the paper. Run them with
-`python examples/<name>.py`, adding `--full` for the paper's (slower) parameters.
+`python examples/<name>.py`, adding `--full` for the paper's (slower) parameters. The
+documentation renders them as a gallery, with their output and figures, each downloadable as a
+script or Jupyter notebook. The figures in this README are regenerated with `--save` (examples
+04 and 05).
 
 | Script | Reproduces |
 |---|---|
